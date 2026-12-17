@@ -148,6 +148,13 @@ class CombatEvent:
     # Burrow). Keyword matching can never reach those, so triggers that
     # need them match on this instead. See boss_definitions' ability_ids.
     ability_id: Optional[str] = None
+    # Numeric ID of the effect/event in bracket five (the ID after the colon).
+    # This is distinct from the effect-type ID and the ability ID.
+    effect_id: Optional[str] = None
+    # Stack/charge count when SWTOR includes a "(N charges/stacks ...)" value.
+    effect_stack_count: Optional[int] = None
+    # Normalized mitigation markers used by encounter damage_taken conditions.
+    mitigation_flags: set = field(default_factory=set)
     # On AreaEntered lines only: the instance's difficulty ("story",
     # "veteran", "master") and group size, parsed from e.g.
     # "[AreaEntered {id}: Darvannis {id} 8 Player Master {id}]".
@@ -384,6 +391,7 @@ def parse_line(line: str, line_number: Optional[int] = None) -> Optional[CombatE
 
     effect_type = None
     effect_name = None
+    effect_id = None
     if len(brackets) > 4:
         # Field 4 is usually "EffectType {id}: EffectName {id}"
         raw_effect = brackets[4]
@@ -391,8 +399,10 @@ def parse_line(line: str, line_number: Optional[int] = None) -> Optional[CombatE
             etype, ename = raw_effect.split(":", 1)
             effect_type = _clean_name(etype)
             effect_name = _clean_name(ename)
+            effect_id = _extract_id(ename)
         else:
             effect_type = _clean_name(raw_effect)
+            effect_id = _extract_id(raw_effect)
 
     # Trailing value text (damage/heal amount, crit marker, etc.) only ever
     # appears after the core [time][source][target][ability][effect]
@@ -412,6 +422,7 @@ def parse_line(line: str, line_number: Optional[int] = None) -> Optional[CombatE
         ability_id=ability_id,
         effect_type=effect_type,
         effect_name=effect_name,
+        effect_id=effect_id,
         values=values,
         line_number=line_number,
         source_is_player=source_is_player,
@@ -421,4 +432,19 @@ def parse_line(line: str, line_number: Optional[int] = None) -> Optional[CombatE
     )
     event.hp_current, event.hp_max = hp_current, hp_max
     _classify(event, tail)
+    stack_match = re.search(r"\((\d+)\s+(?:charges|stacks)\b", tail, re.IGNORECASE)
+    if stack_match:
+        event.effect_stack_count = int(stack_match.group(1))
+    elif event.effect_type and event.effect_type.lower() == "applyeffect" and event.effect_id:
+        # A first application with no explicit stack annotation is one stack.
+        event.effect_stack_count = 1
+    if event.is_damage:
+        if event.avoidance:
+            event.mitigation_flags.add(event.avoidance.lower())
+        if event.shield_absorbed > 0:
+            event.mitigation_flags.add("shield")
+        tail_lower = tail.lower()
+        for marker in ("reflected", "immune"):
+            if marker in tail_lower:
+                event.mitigation_flags.add(marker)
     return event
