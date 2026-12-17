@@ -386,3 +386,84 @@ class TestAnnounceTarget:
         self._recognize(state, engine)
         state.feed(self._slime_on("@Wunderscone#9"), timer_engine=engine)
         assert [r[0] for r in engine.snapshot()] == ["Cleanse"]
+
+
+class TestMultiBodyBossHp:
+    """In a fight with several boss bodies the HP bar used to show whichever
+    body was hit last, jumping between them on every hit. It now follows the
+    body the local player has targeted (TargetSet/TargetCleared in the log)."""
+
+    def _twins(self):
+        return BossDefinition(
+            id="twins", name="The Twins", boss_names=["Elder", "Younger"],
+            phases=[BossPhase(id="p1", name="Phase 1", start_trigger=Condition(type="combat_start"))],
+        )
+
+    def _hit(self, target, hp, source="@Dps#1"):
+        return _ev(source, target, target_hp=f"{hp}/1000000", amount="100")
+
+    def _target_event(self, name, source="@Me#9", kind="TargetSet"):
+        return parse_line(
+            log_line("00:00:00.000", source, target=name if kind == "TargetSet" else "",
+                     effect_type="Event", effect_name=f"{kind} {{1}}",
+                     target_hp="900000/1000000" if kind == "TargetSet" else ""),
+            line_number=1)
+
+    def _state(self):
+        st = BossEncounterState({"twins": self._twins()})
+        st.local_player_name = "Me"
+        return st
+
+    def test_the_bar_follows_the_targeted_body_not_the_last_one_hit(self):
+        st, engine = self._state(), TimerEngine()
+        st.feed(self._hit("Elder", 800_000), timer_engine=engine)
+        st.feed(self._hit("Younger", 300_000), timer_engine=engine)
+        assert st.boss_hp_name == "Younger"                     # equal pools, nothing targeted: most recent
+        st.feed(self._target_event("Elder"), timer_engine=engine)
+        assert (st.boss_hp_name, st.boss_hp_current) == ("Elder", 900_000)   # the TargetSet line carries its HP
+        st.feed(self._hit("Younger", 250_000), timer_engine=engine)       # hits on the other twin...
+        assert st.boss_hp_name == "Elder"                                  # ...don't move the bar
+        st.feed(self._hit("Elder", 700_000), timer_engine=engine)
+        assert st.boss_hp_current == 700_000                               # but its own HP stays live
+
+    def test_clearing_the_target_returns_to_the_most_recently_hit_body(self):
+        st, engine = self._state(), TimerEngine()
+        st.feed(self._hit("Elder", 800_000), timer_engine=engine)
+        st.feed(self._target_event("Elder"), timer_engine=engine)
+        st.feed(self._hit("Younger", 300_000), timer_engine=engine)
+        st.feed(self._target_event("", kind="TargetCleared"), timer_engine=engine)
+        assert st.boss_hp_name == "Younger"
+
+    def test_other_players_targeting_does_not_move_your_bar(self):
+        st, engine = self._state(), TimerEngine()
+        st.feed(self._hit("Elder", 800_000), timer_engine=engine)
+        st.feed(self._hit("Younger", 300_000), timer_engine=engine)
+        st.feed(self._target_event("Elder", source="@Other#2"), timer_engine=engine)
+        assert st.boss_hp_name == "Younger"
+
+    def test_targeting_something_that_is_not_a_boss_body_is_ignored(self):
+        st, engine = self._state(), TimerEngine()
+        st.feed(self._hit("Elder", 800_000), timer_engine=engine)
+        st.feed(self._target_event("Some Add"), timer_engine=engine)
+        assert st.boss_hp_name == "Elder"
+
+    def test_a_bosss_own_targetset_names_who_it_is_facing(self):
+        st, engine = self._state(), TimerEngine()
+        st.feed(self._hit("Elder", 800_000), timer_engine=engine)
+        ev = parse_line(log_line("00:00:00.000", "Elder", target="@Tank#3", effect_type="Event",
+                                 effect_name="TargetSet {1}"), line_number=1)
+        st.feed(ev, timer_engine=engine)
+        assert st.boss_target == "Tank"
+
+    def test_reset_forgets_every_body(self):
+        st, engine = self._state(), TimerEngine()
+        st.feed(self._hit("Elder", 800_000), timer_engine=engine)
+        st.feed(self._target_event("Elder"), timer_engine=engine)
+        st.reset()
+        assert (st.boss_hp_name, st.boss_hp_current, st.my_target, st._body_hp) == (None, None, None, {})
+
+    def test_without_a_target_the_bar_shows_the_biggest_health_pool_not_the_latest_add(self):
+        st, engine = self._state(), TimerEngine()
+        st.feed(_ev("@Dps#1", "Elder", target_hp="9000000/10000000", amount="100"), timer_engine=engine)
+        st.feed(_ev("@Dps#1", "Younger", target_hp="400000/500000", amount="100"), timer_engine=engine)
+        assert (st.boss_hp_name, st.boss_hp_max) == ("Elder", 10_000_000)

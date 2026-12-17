@@ -509,8 +509,12 @@ class OverlayManager:
                 if active and self.boss_state.active_phase_id:
                     phase = active.phase_by_id(self.boss_state.active_phase_id)
                     phase_name = phase.name if phase else None
+                # In a fight with several boss bodies, name the one the bar is
+                # actually showing (the one you target) instead of the fight.
+                multi = bool(self.boss_state) and len(self.boss_state._body_hp) > 1
                 o.render(
-                    boss_name=active.name if active else None,
+                    boss_name=(self.boss_state.boss_hp_name if multi and self.boss_state.boss_hp_name
+                               else (active.name if active else None)),
                     hp_percent=self.boss_state.boss_hp_percent() if self.boss_state else None,
                     hp_current=self.boss_state.boss_hp_current if self.boss_state else None,
                     hp_max=self.boss_state.boss_hp_max if self.boss_state else None,
