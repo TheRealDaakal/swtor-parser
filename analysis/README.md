@@ -9,6 +9,10 @@ as one dataset.
 
 ## Run it
 
+The app's **Deep Dive** tab is the main front end for this package. The
+standalone page below is the older one: still working, kept for use without the
+app, but the app never launches it and it has no tests of its own.
+
 ```bash
 python -m analysis.webapp
 ```
