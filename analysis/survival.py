@@ -47,9 +47,13 @@ Two kinds of question, two layers
    of the raid with it (11 of that pull's 14 deaths, 13 players falling for
    ~90k each), which would otherwise read as a near-total wipe on a kill.
 
-Tool availability here reuses the cooldown inference from forensics.py
-(ability seen cast this pull, cooldown elapsed since). Proper ownership --
-what a player's class actually has -- is a later step; the output says so.
+Tool availability uses the cooldowns from cooldowns.py, and WHICH tools a
+player has comes from loadouts.py: seen casting it (this pull or anywhere in
+the corpus) or common to their exact class and discipline, each entry saying
+which. A cast in the previous pull is carried over, so a re-pull one minute
+after a wipe knows the Deflection is still spent. Classes the cooldown list
+has no entry for (Sage, Sniper, Gunslinger, Scoundrel, Operative, Sorcerer)
+are marked tracked=False: for them "no tools listed" means unknowable.
 """
 
 import math
@@ -250,24 +254,58 @@ def _downsample(curve: List[dict], limit: int = 12) -> List[dict]:
     return [curve[round(i * step)] for i in range(limit)]
 
 
-def _tools(victim: str, at_t: float, death_t: float, casts: Dict[str, Dict[str, List[float]]]) -> dict:
-    """Defensives this player was seen casting this pull, split into those
-    already burned for the window vs. off cooldown at its last viable moment."""
-    available, used_in_lookback = [], []
+def _tools(victim: str, at_t: float, death_t: float, casts: Dict[str, Dict[str, List[float]]],
+           profile: Optional[dict] = None) -> dict:
+    """Which tracked defensives this player had, and what became of them.
+
+    A tool is claimed only with evidence, and each entry says which kind (see
+    loadouts.py): seen_cast (this player cast it, this pull or in the corpus)
+    or class_common (a stated share of their exact class/discipline cast it).
+    Without a profile only what was seen cast this pull is claimed.
+
+      available_at_last_window  off cooldown at the last viable moment
+      available_unused          ...and not pressed between then and the death:
+                                the "tool you owned and never used" list
+      burned                    owned but still on cooldown at that moment
+      used_in_lookback          cast in the lookback before the death
+
+    `tracked` is False for a class the cooldown list has no entry for -- an
+    empty list there means "unknowable", not "had nothing"."""
+    profile = profile or {}
+    owned = dict(profile.get("owned") or {})
+    seen_now = casts.get(victim, {})
+    for label in seen_now:
+        # Cast this very pull: stronger than any corpus evidence.
+        owned[label] = {"basis": "seen_cast", "evidence": "cast this pull"}
+    prior = profile.get("prior_casts") or {}
+
+    available, burned, used_in_lookback = [], [], []
     for label, d in _CD_BY_NAME.items():
-        times = casts.get(victim, {}).get(label)
-        if not times:
-            continue                      # never seen cast: may not be theirs at all
-        if any(death_t - LOOKBACK_SECONDS <= u <= death_t for u in times):
+        if label not in owned:
+            continue
+        times = sorted(list(seen_now.get(label, [])) + list(prior.get(label, [])))
+        if any(death_t - LOOKBACK_SECONDS <= u <= death_t for u in seen_now.get(label, [])):
             used_in_lookback.append(label)
         before = [u for u in times if u < at_t]
         since = (at_t - before[-1]) if before else None
+        entry = {"ability": label, "ownership": owned[label], "buff_seconds": d.buff_seconds,
+                 "cooldown_seconds": d.cooldown_seconds,
+                 "last_used_secs_before_window": None if since is None else round(since, 1)}
         if since is None or since >= d.cooldown_seconds:
-            available.append({"ability": label, "buff_seconds": d.buff_seconds,
-                              "cooldown_seconds": d.cooldown_seconds,
-                              "last_used_secs_before_window": None if since is None else round(since, 1)})
-    return {"available_at_last_window": available, "used_in_lookback": used_in_lookback,
-            "ownership": "seen_cast_this_pull"}
+            entry["used_after_window"] = any(at_t <= u <= death_t for u in times)
+            available.append(entry)
+        else:
+            burned.append(entry)
+    out = {
+        "class": ({"advanced_class": profile.get("advanced_class"), "discipline": profile.get("discipline")}
+                  if profile.get("advanced_class") else None),
+        "tracked": profile.get("tracked"),
+        "available_at_last_window": available,
+        "available_unused": [e["ability"] for e in available if not e["used_after_window"]],
+        "burned": [e["ability"] for e in burned],
+        "used_in_lookback": used_in_lookback,
+    }
+    return out
 
 
 # ---------------------------------------------------------------- per pull
@@ -292,12 +330,16 @@ def _kill_time(events, times, kill_names, kill_npc_ids=None) -> Optional[float]:
 
 
 def analyze_survival_events(events, outcome: Optional[str] = None,
-                            kill_names=None, kill_npc_ids=None) -> dict:
+                            kill_names=None, kill_npc_ids=None, profiles=None) -> dict:
     """Survival report for one pull's events (see module docstring).
 
     kill_names: the entities that must all die for this to be a kill (see
     BossDefinition.kill_names). When given and they all die, player deaths
-    after that moment are labelled post_kill and take no part in the ranking."""
+    after that moment are labelled post_kill and take no part in the ranking.
+
+    profiles: {player: profile} from loadouts.Loadouts.profile(), giving each
+    victim's class, owned tools and recent casts. Without it only defensives
+    seen cast this pull are claimed."""
     if not events:
         return _empty(outcome)
     times = _times(events)
@@ -358,7 +400,8 @@ def analyze_survival_events(events, outcome: Optional[str] = None,
         report["evidence"] = _evidence(window, hp_ticks, death_t)
         v = report["verdict"]
         if v["kind"] in ("window", "anticipatory", "late"):
-            report["tools"] = _tools(victim, death_t - v["last_viable_secs_before_death"], death_t, casts)
+            report["tools"] = _tools(victim, death_t - v["last_viable_secs_before_death"], death_t, casts,
+                                     (profiles or {}).get(victim))
         reports.append(report)
 
     roster_size = len(roster)
@@ -475,11 +518,28 @@ def _recognised_kill_names(events):
     return None
 
 
+def _profiles_for(path: str, events, start_line: Optional[int], loadouts) -> dict:
+    """A toolkit profile for every player who dies in these events."""
+    if loadouts is None or not events:
+        return {}
+    start_tod = _seconds_of_day(events[0].timestamp)
+    victims = {e.target for e in events if e.is_death and e.target and e.target_is_player}
+    return {v: loadouts.profile(path, v, start_line, start_tod) for v in victims}
+
+
 def analyze_survival(path: str, start_line: Optional[int], end_line: Optional[int],
-                     outcome: Optional[str] = None, kill_names=None, kill_npc_ids=None) -> dict:
+                     outcome: Optional[str] = None, kill_names=None, kill_npc_ids=None,
+                     loadouts="auto") -> dict:
     """Survival report for one encounter in a log file. On a kill, what the
-    kill required is looked up from the recognised boss unless given."""
+    kill required is looked up from the recognised boss unless given.
+
+    loadouts: a loadouts.Loadouts, "auto" (the corpus-wide one, built or loaded
+    from cache on first use), or None to claim only what this pull shows."""
     events = load_encounter_events(path, start_line, end_line)
     if kill_names is None and outcome == "kill":
         kill_names, kill_npc_ids = _recognised_kill_names(events) or (None, None)
-    return analyze_survival_events(events, outcome, kill_names, kill_npc_ids)
+    if loadouts == "auto":
+        from analysis import loadouts as _loadouts
+        loadouts = _loadouts.get()
+    return analyze_survival_events(events, outcome, kill_names, kill_npc_ids,
+                                   _profiles_for(path, events, start_line, loadouts))
