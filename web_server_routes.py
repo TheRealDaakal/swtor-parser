@@ -657,6 +657,15 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                 overlay_manager.set_lock(bool(body.get("locked", False)))
                 return self._json({"ok": True})
 
+            if u.path == "/api/overlays/opacity":
+                try:
+                    float(body.get("opacity"))
+                except (TypeError, ValueError):
+                    return self._json({"error": "opacity must be a number between 0.25 and 1"}, 400)
+                if not overlay_manager.set_overlay_opacity(body.get("key", ""), body.get("opacity")):
+                    return self._json({"error": "unknown overlay or invalid opacity"}, 400)
+                return self._json({"ok": True})
+
             if u.path == "/api/overlays/lock_hotkey":
                 error = overlay_manager.set_lock_hotkey(body.get("combo"))
                 if error:

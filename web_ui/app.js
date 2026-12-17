@@ -990,7 +990,31 @@ async function loadOverlays() {
           ${esc(i.label)}
         </button>`).join('')}
     </div>`).join('');
+  renderOpacity(state.items.filter(i => i.on));
 }
+
+// How see-through each open frame is. Only frames that are up get a slider:
+// opacity is a property of the window, and is saved with its layout.
+const DEFAULT_OPACITY = 0.55;
+function renderOpacity(open) {
+  const box = $('#overlay-opacity');
+  if (!open.length) { box.innerHTML = '<p class="empty">Turn a frame on above to adjust how see-through it is.</p>'; return; }
+  box.innerHTML = open.map(i => {
+    const v = Math.round((i.opacity ?? DEFAULT_OPACITY) * 100);
+    return `<label class="fld row" style="gap:10px;margin:4px 0">
+      <span style="min-width:150px">${esc(i.label)}</span>
+      <input type="range" min="25" max="100" step="5" value="${v}" data-opacity="${esc(i.key)}" style="width:180px">
+      <span class="sub" data-opacity-label="${esc(i.key)}">${v}%</span></label>`;
+  }).join('');
+}
+$('#overlay-opacity').addEventListener('input', e => {
+  const key = e.target.dataset.opacity;
+  if (key) $(`#overlay-opacity [data-opacity-label="${key}"]`).textContent = `${e.target.value}%`;
+});
+$('#overlay-opacity').addEventListener('change', e => {
+  const key = e.target.dataset.opacity;
+  if (key) post('/api/overlays/opacity', { key, opacity: e.target.value / 100 });
+});
 
 async function toggleOverlay(key) {
   await post('/api/overlays/toggle', { key });

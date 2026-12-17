@@ -112,6 +112,9 @@ class OverlayManager:
 
         import overlay as ov
         self._overlay_state = {key: False for key, _label, _group in ov.AVAILABLE_OVERLAYS}
+        # Per-frame opacity the user has chosen, by overlay key. Plain data
+        # (no Tk) so overlay_state() can report it from the web thread.
+        self._opacity = {}
         self._locked = False
         from hotkeys import GlobalHotkey
         self._lock_hotkey = GlobalHotkey(self.toggle_lock)
@@ -142,7 +145,8 @@ class OverlayManager:
         return {
             "groups": ov.OVERLAY_GROUPS,
             "items": [
-                {"key": key, "label": label, "group": group, "on": self._overlay_state.get(key, False)}
+                {"key": key, "label": label, "group": group, "on": self._overlay_state.get(key, False),
+                 "opacity": self._opacity.get(key)}
                 for key, label, group in ov.AVAILABLE_OVERLAYS
             ],
             "locked": self._locked,
@@ -157,6 +161,23 @@ class OverlayManager:
             return
         self._overlay_state[key] = not self._overlay_state[key]
         self._commands.put(("apply", key))
+
+    def set_overlay_opacity(self, key: str, value) -> bool:
+        """Queues a per-frame opacity change for the Tk thread. False when
+        the frame isn't one we know or the value isn't a number."""
+        if key not in self._overlay_state:
+            return False
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            return False
+        if v != v:
+            return False
+        from overlays.bar_overlay import MIN_OPACITY
+        v = max(MIN_OPACITY, min(1.0, v))
+        self._opacity[key] = v
+        self._commands.put(("opacity", (key, v)))
+        return True
 
     def set_lock(self, locked: bool) -> None:
         self._locked = bool(locked)
@@ -283,6 +304,8 @@ class OverlayManager:
             if key:
                 frames[key] = {"x": o.win.winfo_x(), "y": o.win.winfo_y(),
                                "width": o.width, "height": o.height}
+                if getattr(o, "opacity", None) is not None:
+                    frames[key]["opacity"] = o.opacity
             if key == "notes":
                 notes_text = o.current_text()
             if key == "hots_grid":
@@ -371,6 +394,9 @@ class OverlayManager:
                                 **size_kwargs)
         else:
             o = ov.BarOverlay(self.root, kind=key, x=x, y=y, on_close=drop, on_move=moved, **size_kwargs)
+        if pos and pos.get("opacity") is not None:
+            o.set_opacity(pos["opacity"])
+            self._opacity[key] = o.opacity
         # a frame opened while "Lock positions" is already checked should
         # start locked too, not silently draggable until the next toggle
         if self._locked:
@@ -546,6 +572,12 @@ class OverlayManager:
                 self._apply_overlay(key)
             elif action == "lock":
                 self._apply_lock_state()
+            elif action == "opacity":
+                okey, value = key
+                for o in self.bar_overlays:
+                    if getattr(o, "kind", None) == okey:
+                        o.set_opacity(value)
+                self._persist_overlay_layout()
             elif action == "clear":
                 self._clear_overlays()
             elif action == "save_profile":

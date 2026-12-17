@@ -102,6 +102,9 @@ FONT_SMALL = ("Segoe UI", 9)
 # overlay reads much closer to this -- the game stays crisp and legible
 # right through the panel, not just visible at the edges.
 PANEL_ALPHA = 0.55
+# Per-frame opacity is user-adjustable (Overlays tab) but never below this:
+# a frame faded to nothing can't be found again to turn it back up.
+MIN_OPACITY = 0.25
 
 KIND_COLOURS = {"dps": DAMAGE_BAR, "hps": HEAL_BAR, "taken": TAKEN_BAR,
                 "absorbed": ABSORBED_BAR, "alerts": "#ff7a68", "threat": THREAT_BAR,
@@ -278,6 +281,8 @@ class BarOverlay:
         self.win.overrideredirect(True)
         self.win.attributes("-topmost", True)
         self.win.configure(bg=TRANSPARENT_KEY)
+        # None = the shared default (PANEL_ALPHA); set by set_opacity().
+        self.opacity = None
         self.transparent = True
         try:
             self.win.attributes("-transparentcolor", TRANSPARENT_KEY)
@@ -328,6 +333,21 @@ class BarOverlay:
         self._draw_grip()
 
     # ---------------------------------------------------------------- lock
+
+    def set_opacity(self, value) -> None:
+        """This frame's own window opacity, clamped to [MIN_OPACITY, 1].
+        Garbage is ignored rather than raised: it arrives from a saved layout
+        file or a web request, neither of which should be able to crash the
+        Tk thread."""
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            return
+        if v != v:                                   # NaN
+            return
+        self.opacity = max(MIN_OPACITY, min(1.0, v))
+        if self.transparent:
+            self.win.attributes("-alpha", self.opacity)
 
     def set_locked(self, locked: bool) -> None:
         """Locked = genuinely click-through (see _set_clickthrough), not just
