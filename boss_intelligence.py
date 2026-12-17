@@ -52,6 +52,12 @@ class BossEncounterState:
         self.seen_entities: set = set()
         self.fired_hp_thresholds: set = set()
         self.fired_counter_reaches: set = set()
+        # Live stack counts for counters that track an effect's stacks
+        # (BossCounter.track_effect_stacks): {counter_id: {target name: n}}.
+        # Per target because the same effect can be on several people at
+        # once and "the highest stack on anyone" is not recoverable from a
+        # running total.
+        self._stacks: Dict[str, Dict[str, int]] = {}
         # Per-event scratch: which counters moved while processing the current
         # event. Cleared at the top of each feed() so `counter_changes` means
         # "changed on THIS event", not "changed at some point this pull".
@@ -166,6 +172,7 @@ class BossEncounterState:
         self.seen_entities = set()
         self.fired_hp_thresholds = set()
         self.fired_counter_reaches = set()
+        self._stacks = {}
         self._changed_counter_ids = set()
         self.boss_hp_current = None
         self.boss_hp_max = None
@@ -179,6 +186,7 @@ class BossEncounterState:
 
     def _init_counters(self) -> None:
         self.counters = {c.id: c.initial_value for c in self.active_boss.counters}
+        self._stacks = {}
 
     def _update_counters(self, ctx: EvalContext) -> None:
         """Applies counter changes for this event, and records which counters
@@ -188,6 +196,17 @@ class BossEncounterState:
             return
         for c in self.active_boss.counters:
             before = self.counters.get(c.id, c.initial_value)
+            if c.track_effect_stacks is not None:
+                # The value is the observed stack count, never a tally of
+                # events: a generic increment here would inflate it.
+                if c.reset_on and c.reset_on.matches(ctx):
+                    self._stacks.pop(c.id, None)
+                    self.counters[c.id] = c.initial_value
+                else:
+                    self.counters[c.id] = self._track_stacks(c, ctx.event)
+                if self.counters[c.id] != before:
+                    self._changed_counter_ids.add(c.id)
+                continue
             if c.reset_on and c.reset_on.matches(ctx):
                 self.counters[c.id] = c.initial_value
             else:
@@ -197,6 +216,31 @@ class BossEncounterState:
                     self.counters[c.id] = self.counters.get(c.id, c.initial_value) - 1
             if self.counters.get(c.id, c.initial_value) != before:
                 self._changed_counter_ids.add(c.id)
+
+    def _track_stacks(self, counter, event: CombatEvent) -> float:
+        """Folds one event into the per-target stack table for `counter` and
+        returns its aggregated value. Only events carrying one of the
+        counter's effect ids matter. ApplyEffect starts a target at 1 (and
+        leaves a higher count alone -- a refresh of a stacking effect must
+        not knock it back down), `ModifyCharges (N charges)` sets it to N,
+        RemoveEffect clears that target."""
+        spec = counter.track_effect_stacks
+        stacks = self._stacks.setdefault(counter.id, {})
+        if event.effect_id in spec.effect_ids:
+            who = event.target or ""
+            if event.is_effect_removed:
+                stacks.pop(who, None)
+            elif event.is_charges_modified:
+                if event.charges is not None:
+                    if event.charges > 0:
+                        stacks[who] = event.charges
+                    else:
+                        stacks.pop(who, None)
+            elif (event.effect_type or "").lower() == "applyeffect":
+                stacks.setdefault(who, 1)
+        if not stacks:
+            return counter.initial_value
+        return max(stacks.values()) if spec.aggregation == "max" else sum(stacks.values())
 
     def _make_context(self, event: CombatEvent, expired_ids: List[str],
                        ended_ids: List[str], entered_ids: List[str],
@@ -372,6 +416,12 @@ class BossEncounterState:
             if t.trigger is not None and t.trigger.type == "combat_start":
                 continue
             if t.matches(ctx):
+                if t.retrigger != "stack" and t.id:
+                    left = timer_engine.remaining_for_definition_id(t.id)
+                    if left is not None and left > 0:
+                        if t.retrigger == "ignore":
+                            continue
+                        timer_engine.cancel_by_definition_id(t.id)
                 label = t.label
                 dedupe = None
                 if t.announce_target and ctx.event.target:

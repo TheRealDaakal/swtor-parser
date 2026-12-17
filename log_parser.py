@@ -52,6 +52,13 @@ from parser_core.field_extractors import (
 )
 
 BRACKET_RE = re.compile(r"\[([^\[\]]*)\]")
+# "(3 charges {id})" on a ModifyCharges line -- the effect's current stack count.
+CHARGES_RE = re.compile(r"\(\s*(\d+)\s+charges?\b")
+# Defence outcome markers inside a damage value group: "-parry {id}",
+# "-shield {id}", ... Only words actually seen in real logs; "reflected" is
+# in BARAS's vocabulary but has never appeared in a local log, so its syntax
+# is unknown and it is deliberately not guessed at here.
+MITIGATION_RE = re.compile(r"-(miss|dodge|parry|deflect|resist|immune|shield|cover)\b")
 PAREN_RE = re.compile(r"\(([^()]*)\)")
 NUMBER_RE = re.compile(r"-?\d+(?:\.\d+)?")
 HP_FRACTION_RE = re.compile(r"^(\d+)/(\d+)$")
@@ -148,6 +155,24 @@ class CombatEvent:
     # Burrow). Keyword matching can never reach those, so triggers that
     # need them match on this instead. See boss_definitions' ability_ids.
     ability_id: Optional[str] = None
+    # The EFFECT's own numeric {id}: the second id in the effect bracket,
+    # "[ApplyEffect {836045448945477}: Radiance's Claim {4968658686181674}]"
+    # -> "4968658686181674". Three different ids live on one line and must
+    # never be confused: the effect-TYPE id (the ApplyEffect {...} part, the
+    # same on every apply), this effect id (what a buff/debuff IS), and the
+    # ability id above (what caused it). They often coincide for a plain
+    # buff but not in general -- an ability can apply several effects.
+    effect_id: Optional[str] = None
+    # Stack count from a "[ModifyCharges ...] (N charges {id})" line, else
+    # None. See stack tracking in boss_intelligence.
+    charges: Optional[int] = None
+    # Defence outcomes logged on a damage line's value group, e.g.
+    # "(0 -parry {id})" or "(5974 energy {id} -shield {id} (3663 absorbed
+    # {id}))" -> ("parry",) / ("shield",). Wider than `avoidance` on
+    # purpose: that one feeds the avoidance statistics and deliberately
+    # excludes immunity and shields; a boss damage_taken condition has to
+    # tell all of them apart.
+    damage_mitigation: Tuple[str, ...] = ()
     # On AreaEntered lines only: the instance's difficulty ("story",
     # "veteran", "master") and group size, parsed from e.g.
     # "[AreaEntered {id}: Darvannis {id} 8 Player Master {id}]".
@@ -420,5 +445,14 @@ def parse_line(line: str, line_number: Optional[int] = None) -> Optional[CombatE
         target_npc_id=target_npc_id,
     )
     event.hp_current, event.hp_max = hp_current, hp_max
+    if len(brackets) > 4 and ":" in brackets[4]:
+        event.effect_id = _extract_id(brackets[4].split(":", 1)[1])
     _classify(event, tail)
+    if event.is_charges_modified:
+        charges = CHARGES_RE.search(tail)
+        event.charges = int(charges.group(1)) if charges else None
+    if event.is_damage:
+        group = _first_balanced_paren(tail)
+        if group:
+            event.damage_mitigation = tuple(MITIGATION_RE.findall(group))
     return event

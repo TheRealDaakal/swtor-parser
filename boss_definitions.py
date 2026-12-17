@@ -125,6 +125,15 @@ class EvalContext:
         self.timer_engine = timer_engine
 
 
+# Defence outcomes that mean the attack did NOT land. "shield" is absent on
+# purpose: a shield-mitigated hit still landed for the post-mitigation amount.
+_AVOIDED = frozenset({"miss", "dodge", "parry", "deflect", "resist", "immune"})
+
+# Everything a damage_taken `mitigation` list may name. "reflected" is part of
+# BARAS's vocabulary but its log syntax has never been observed here, so it is
+# accepted (definitions that list it still load) but can never match yet.
+MITIGATION_KINDS = frozenset(_AVOIDED | {"shield", "cover", "reflected"})
+
 _OPERATORS = {
     "eq": lambda a, b: a == b,
     "ne": lambda a, b: a != b,
@@ -159,6 +168,31 @@ class Condition:
     # REPLACE_WITH_REAL_ABILITY_NAME_<id> placeholder that could never fire.
     # Matching the id directly makes those work without needing a name.
     ability_ids: List[str] = field(default_factory=list)
+    # Match an effect by its numeric id (CombatEvent.effect_id) instead of by
+    # name, for effect_applied / effect_removed. Same reason as ability_ids:
+    # the game logs some effects with no usable name, and ids don't drift
+    # when a patch renames something.
+    effect_ids: List[str] = field(default_factory=list)
+    # Restrict an effect to a target whose NPC type id is in this list (a
+    # specific boss/add as the recipient, as opposed to a player). The `target`
+    # field above only knows "local_player".
+    target_npc_ids: List[str] = field(default_factory=list)
+    # Explicit "any source". An omitted selector is NOT the same thing: for
+    # ability_cast / damage_taken it defaults to the boss's own names, so a
+    # mechanic cast by an add, or damage dealt by an environment object,
+    # would silently never match. Set this when the source data says "any".
+    any_source: bool = False
+    # damage_taken only: which defence outcomes count. Empty = the hit
+    # LANDED (it did damage; a partly shielded hit still landed). Non-empty
+    # = the hit was defended in one of these ways. Valid words:
+    # MITIGATION_KINDS below.
+    mitigation: List[str] = field(default_factory=list)
+
+    def _source_ok(self, ctx: EvalContext, event: CombatEvent) -> bool:
+        if self.any_source:
+            return not self.selector or event.source in self.selector
+        sel = self.selector or ctx.boss_names
+        return not sel or event.source in sel
 
     def matches(self, ctx: EvalContext, commit: bool = True) -> bool:
         """commit=False performs a read-only check: it evaluates whether
@@ -219,8 +253,7 @@ class Condition:
             # Watchdog Protocol, 155 for 12 casts of Seed of Echoes).
             if not event.is_ability_activate:
                 return False
-            sel = self.selector or ctx.boss_names
-            if sel and event.source not in sel:
+            if not self._source_ok(ctx, event):
                 return False
             if self.ability_ids:
                 # Exact id match -- unlike the keyword path below this needs
@@ -229,18 +262,35 @@ class Condition:
                 return event.ability_id in self.ability_ids
             return (self.keyword or "").lower() in (event.ability or "").lower()
 
-        if self.type == "effect_applied":
-            if event.is_effect_removed:
+        if self.type == "damage_taken":
+            # Damage (or an attempt at it) from an ability, as seen on the
+            # receiving end. Needs the damage event itself, not the cast.
+            if not event.is_damage:
                 return False
-            if self.selector and event.source not in self.selector:
+            if not self._source_ok(ctx, event):
                 return False
-            return (self.keyword or "").lower() in (event.effect_name or "").lower()
+            if self.target_npc_ids and event.target_npc_id not in self.target_npc_ids:
+                return False
+            if self.ability_ids:
+                if event.ability_id not in self.ability_ids:
+                    return False
+            elif (self.keyword or "").lower() not in (event.ability or "").lower():
+                return False
+            if self.mitigation:
+                return any(m in event.damage_mitigation for m in self.mitigation)
+            # No mitigation listed: the hit landed. A parried/dodged/missed/
+            # immune attempt logs as "(0 -word ...)" and did no damage.
+            return event.amount > 0 and not (set(event.damage_mitigation) & _AVOIDED)
 
-        if self.type == "effect_removed":
-            if not event.is_effect_removed:
+        if self.type in ("effect_applied", "effect_removed"):
+            if event.is_effect_removed != (self.type == "effect_removed"):
                 return False
             if self.selector and event.source not in self.selector:
                 return False
+            if self.target_npc_ids and event.target_npc_id not in self.target_npc_ids:
+                return False
+            if self.effect_ids:
+                return event.effect_id in self.effect_ids
             return (self.keyword or "").lower() in (event.effect_name or "").lower()
 
         if self.type == "npc_appears":
@@ -379,7 +429,48 @@ def _load_condition(data: Optional[dict]) -> Optional[Condition]:
         # str() so a JSON file that writes these as numbers rather than
         # strings still compares equal to the parsed event's string id.
         ability_ids=[str(i) for i in data.get("ability_ids", [])],
+        effect_ids=[str(i) for i in data.get("effect_ids", [])],
+        target_npc_ids=[str(i) for i in data.get("target_npc_ids", [])],
+        any_source=bool(data.get("any_source", False)),
+        mitigation=_load_mitigation(data.get("mitigation", []), data.get("type", "")),
     )
+
+
+RETRIGGER_MODES = ("stack", "ignore", "restart")
+
+
+def _load_retrigger(mode) -> str:
+    if mode not in RETRIGGER_MODES:
+        raise ValueError(f"unknown retrigger mode {mode!r}; known: {RETRIGGER_MODES}")
+    return mode
+
+
+def _load_stack_spec(data) -> Optional[EffectStackSpec]:
+    if not data:
+        return None
+    ids = [str(i) for i in data.get("effect_ids", [])]
+    if not ids:
+        raise ValueError("track_effect_stacks needs at least one effect id")
+    aggregation = data.get("aggregation", "max")
+    if aggregation not in STACK_AGGREGATIONS:
+        raise ValueError(f"unsupported stack aggregation {aggregation!r}; known: {STACK_AGGREGATIONS}")
+    if data.get("target", "any") != "any":
+        raise ValueError("track_effect_stacks only supports target 'any'")
+    return EffectStackSpec(effect_ids=ids, aggregation=aggregation)
+
+
+def _load_mitigation(kinds, cond_type: str) -> List[str]:
+    """Validates a damage_taken `mitigation` list. An unknown word would make
+    the condition quietly never match, which for a boss alert is worse than
+    not loading -- so it raises (the loader treats that as 'definition
+    rejected', and the bundled-definitions test catches it)."""
+    kinds = [str(k).lower() for k in (kinds or [])]
+    bad = [k for k in kinds if k not in MITIGATION_KINDS]
+    if bad:
+        raise ValueError(f"unknown mitigation kind(s) {bad}; known: {sorted(MITIGATION_KINDS)}")
+    if kinds and cond_type != "damage_taken":
+        raise ValueError("mitigation only applies to damage_taken conditions")
+    return kinds
 
 
 @dataclass
@@ -409,6 +500,22 @@ class BossPhase:
         return _evaluate_and_commit(self.start_trigger, self.conditions, ctx)
 
 
+STACK_AGGREGATIONS = ("max", "sum")
+
+
+@dataclass
+class EffectStackSpec:
+    """A counter whose value IS the live stack count of one or more effects,
+    rather than a tally of events. It is driven by the log's own stack lines
+    (ApplyEffect starts at 1, `ModifyCharges ... (N charges)` sets N,
+    RemoveEffect clears) tracked per target, then aggregated across targets:
+    "max" = the highest stack on anyone, "sum" = the total. Only
+    target == "any" is supported; anything else is rejected at load rather
+    than silently treated as "any"."""
+    effect_ids: List[str]
+    aggregation: str = "max"
+
+
 @dataclass
 class BossCounter:
     id: str
@@ -417,6 +524,7 @@ class BossCounter:
     decrement_on: Optional[Condition] = None
     reset_on: Optional[Condition] = None
     initial_value: float = 0
+    track_effect_stacks: Optional[EffectStackSpec] = None
 
 
 @dataclass
@@ -471,6 +579,14 @@ class BossTimerDef:
     # "Corrosive Slime: Wunderscone" tells you exactly who to cleanse.
     # Timers scoped to target=local_player don't need this (it's you).
     announce_target: bool = False
+    # What a re-trigger does while an instance of THIS timer is still running:
+    #   "stack"   (default, the long-standing behaviour) start another row;
+    #   "ignore"  keep the running one, start nothing -- the right thing for
+    #             an effect that lands on 8 players in the same instant,
+    #             which would otherwise start 8 copies of one mechanic;
+    #   "restart" replace the running one with a fresh countdown.
+    # Needs an `id` to find the running instance; without one it is "stack".
+    retrigger: str = "stack"
     # Set at load time from the user's timer preferences (never read from or
     # written to a definition file): the timer still runs so chains off it
     # keep working, but it's silent and not shown. See apply_timer_prefs.
@@ -624,6 +740,7 @@ def _definition_from_dict(data: dict) -> BossDefinition:
             decrement_on=_load_condition(c.get("decrement_on")),
             reset_on=_load_condition(c.get("reset_on")),
             initial_value=c.get("initial_value", 0),
+            track_effect_stacks=_load_stack_spec(c.get("track_effect_stacks")),
         )
         for c in data.get("counters", [])
     ]
@@ -647,6 +764,7 @@ def _definition_from_dict(data: dict) -> BossDefinition:
             difficulties=t.get("difficulties", []),
             group_sizes=[int(g) for g in t.get("group_sizes", [])],
             announce_target=t.get("announce_target", False),
+            retrigger=_load_retrigger(t.get("retrigger", "stack")),
         )
         for t in data.get("timers", [])
     ]
