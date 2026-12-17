@@ -274,6 +274,7 @@ async function openPull(pullNum) {
     loadPullTimeline(d.pull, d.duration);
     loadPullDeaths(d.pull, d);
     loadPullEffects(d.pull);
+    renderLogInto($('#m-log-box'), params => `/api/history/${d.pull}/log?${params}`);
   }
 }
 
@@ -339,7 +340,8 @@ function renderPullModal(d) {
         <div id="m-timeline-summary"></div>
       </div>
       <div id="m-deaths-box" style="margin-top:14px"></div>
-      <div id="m-effects-box" style="margin-top:14px"></div>` : ''}`;
+      <div id="m-effects-box" style="margin-top:14px"></div>
+      <div id="m-log-box" style="margin-top:14px"></div>` : ''}`;
   if (d.can_upload) {
     $('#modal-upload').onclick = () => uploadPull(d.pull);
   }
@@ -360,6 +362,60 @@ async function loadPullTimeline(pullNum, totalDuration) {
     return;
   }
   timelineChart(box, $('#m-timeline-summary'), tl, totalDuration);
+}
+
+/* Searchable raw-event view of one pull. Nothing loads until the panel is
+   opened, since a big pull is tens of thousands of events; after that it
+   pages 200 at a time. `urlFor(params)` builds the History or Deep Dive URL. */
+function renderLogInto(box, urlFor) {
+  if (!box) return;
+  const kinds = [['', 'All'], ['damage', 'Damage'], ['heal', 'Healing'], ['cast', 'Casts'],
+                 ['effect', 'Buffs & debuffs'], ['death', 'Deaths'], ['other', 'Other']];
+  box.innerHTML = `<details class="panel">
+    <summary style="cursor:pointer"><h2 style="display:inline">Combat log</h2>
+      <span class="sub" style="margin-left:8px;font-weight:400">search this pull's raw events</span></summary>
+    <div class="filters" style="margin-top:10px">
+      <label class="fld"><span>Search</span><input class="lg-q" size="26" placeholder="e.g. smash boss"></label>
+      <label class="fld"><span>Kind</span><select class="lg-kind">
+        ${kinds.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
+      <button class="lg-go">Search</button><span class="sub lg-count"></span>
+    </div>
+    <div class="tw"><table>
+      <thead><tr><th style="text-align:left">Time</th><th style="text-align:left">Source</th>
+        <th style="text-align:left">Target</th><th style="text-align:left">Ability</th>
+        <th style="text-align:left">Effect</th><th>Amount</th></tr></thead>
+      <tbody class="lg-rows"></tbody></table></div>
+    <button class="lg-more" style="display:none;margin-top:8px">Load more</button>
+  </details>`;
+  const q = box.querySelector('.lg-q'), kind = box.querySelector('.lg-kind');
+  const body = box.querySelector('.lg-rows'), more = box.querySelector('.lg-more');
+  const count = box.querySelector('.lg-count');
+  let shown = 0, loaded = false;
+  const clock = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+  const L = 'text-align:left';
+  const row = r => `<tr>
+    <td class="dim" style="${L}">${clock(r.t)}</td><td style="${L}">${esc(r.source || '')}</td>
+    <td class="dim" style="${L}">${esc(r.target || '')}</td><td style="${L}">${esc(r.ability || '')}</td>
+    <td class="dim" style="${L}">${esc(r.effect || '')}</td>
+    <td style="color:${r.kind === 'damage' ? 'var(--critical)' : r.kind === 'heal' ? 'var(--good)' : 'inherit'}">${
+      r.amount != null ? fmt(r.amount) + (r.crit ? '*' : '') : ''}</td></tr>`;
+  const load = async reset => {
+    if (reset) { shown = 0; body.innerHTML = ''; }
+    count.textContent = 'Reading…';
+    const params = new URLSearchParams({ q: q.value.trim(), kind: kind.value, offset: shown, limit: 200 });
+    const res = await api(urlFor(params.toString()));
+    if (res.error) { count.textContent = res.error; return; }
+    body.insertAdjacentHTML('beforeend', res.rows.map(row).join(''));
+    shown += res.rows.length;
+    count.textContent = res.total ? `showing ${shown.toLocaleString()} of ${res.total.toLocaleString()}` : 'no matching events';
+    more.style.display = shown < res.total ? '' : 'none';
+  };
+  box.querySelector('details').addEventListener('toggle', e => {
+    if (e.target.open && !loaded) { loaded = true; load(true); }
+  });
+  box.querySelector('.lg-go').addEventListener('click', () => load(true));
+  q.addEventListener('keydown', e => { if (e.key === 'Enter') load(true); });
+  more.addEventListener('click', () => load(false));
 }
 
 async function loadPullEffects(pullNum) {
@@ -1608,6 +1664,7 @@ async function ddShowPull(pull) {
   tlBox.innerHTML = '<div class="loading">Re-reading the log…</div>';
   $('#dd-deaths-box').innerHTML = '';
   $('#dd-effects-box').innerHTML = '';
+  renderLogInto($('#dd-log-box'), params => `/api/corpus/log?${q}&${params}`);
 
   try {
     const tl = await api(`/api/corpus/timeline?${q}`);
