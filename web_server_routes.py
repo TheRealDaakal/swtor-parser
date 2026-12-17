@@ -186,7 +186,8 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
             # this is a localhost server with no auth, and joining a
             # caller-supplied name onto a directory is how you get path
             # traversal.
-            if u.path in ("/api/corpus/deaths", "/api/corpus/timeline", "/api/corpus/summary"):
+            if u.path in ("/api/corpus/deaths", "/api/corpus/timeline", "/api/corpus/summary",
+                          "/api/corpus/effects"):
                 qs = parse_qs(u.query)
                 fname = (qs.get("file", [""])[0]).strip()
                 try:
@@ -211,6 +212,9 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                     if u.path == "/api/corpus/timeline":
                         from analysis import timeline
                         return self._json(timeline.build_timeline(path, start_line, end_line))
+                    if u.path == "/api/corpus/effects":
+                        from analysis import effects
+                        return self._json(effects.build_effect_uptime(path, start_line, end_line))
                     from analysis import fight_summary
                     defs = boss_state.definitions if boss_state else None
                     return self._json(fight_summary.build_fight_summary(
@@ -258,7 +262,7 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
             # forensics/timeline views already use, just pointed at a pull
             # from live/imported History instead of the corpus index.
             if (len(parts) == 4 and parts[:2] == ["api", "history"] and parts[2].isdigit()
-                    and parts[3] in ("deaths", "timeline", "summary")):
+                    and parts[3] in ("deaths", "timeline", "summary", "effects")):
                 idx = int(parts[2]) - 1
                 if not (0 <= idx < len(tracker.history)):
                     return self._json({"error": "no such pull"}, 404)
@@ -276,6 +280,10 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                         from analysis import timeline
                         return self._json(timeline.build_timeline(encounter.log_path, encounter.start_line,
                                                                     encounter.end_line))
+                    elif parts[3] == "effects":
+                        from analysis import effects
+                        return self._json(effects.build_effect_uptime(
+                            encounter.log_path, encounter.start_line, encounter.end_line))
                     else:
                         from analysis import fight_summary
                         defs = boss_state.definitions if boss_state else None

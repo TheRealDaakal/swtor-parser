@@ -269,6 +269,7 @@ async function openPull(pullNum) {
     loadPullSummary(d.pull);
     loadPullTimeline(d.pull, d.duration);
     loadPullDeaths(d.pull, d);
+    loadPullEffects(d.pull);
   }
 }
 
@@ -333,7 +334,8 @@ function renderPullModal(d) {
         <div id="m-timeline-box" class="chart-wrap" style="min-height:220px"><div class="loading">Re-reading the log…</div></div>
         <div id="m-timeline-summary"></div>
       </div>
-      <div id="m-deaths-box" style="margin-top:14px"></div>` : ''}`;
+      <div id="m-deaths-box" style="margin-top:14px"></div>
+      <div id="m-effects-box" style="margin-top:14px"></div>` : ''}`;
   if (d.can_upload) {
     $('#modal-upload').onclick = () => uploadPull(d.pull);
   }
@@ -354,6 +356,55 @@ async function loadPullTimeline(pullNum, totalDuration) {
     return;
   }
   timelineChart(box, $('#m-timeline-summary'), tl, totalDuration);
+}
+
+async function loadPullEffects(pullNum) {
+  const box = $('#m-effects-box');
+  if (!box) return;
+  const res = await api(`/api/history/${pullNum}/effects`);
+  if (res.error) return;  // optional section: say nothing rather than clutter
+  renderEffectsInto(box, res);
+}
+
+/* Buff/debuff uptime for one target at a time. The server returns every
+   player plus the busiest few NPCs (see analysis/effects.py), so switching
+   target is a local re-render, not another log re-read. */
+function renderEffectsInto(box, data) {
+  if (!data || !data.targets || !data.targets.length) { box.innerHTML = ''; return; }
+  const players = data.targets.filter(t => t.is_player);
+  const npcs = data.targets.filter(t => !t.is_player);
+  const option = t => `<option value="${esc(t.name)}">${esc(t.name)}</option>`;
+  const hiddenNpcs = (data.npc_targets_total || 0) - npcs.length;
+  box.innerHTML = `<div class="panel">
+    <h2>Buffs &amp; debuffs<span class="sub" style="margin-left:8px;font-weight:400">
+      uptime on one target, from the combat log</span></h2>
+    <div class="filters"><label class="fld"><span>Target</span><select>
+      ${players.length ? `<optgroup label="Players">${players.map(option).join('')}</optgroup>` : ''}
+      ${npcs.length ? `<optgroup label="Enemies &amp; others">${npcs.map(option).join('')}</optgroup>` : ''}
+    </select></label></div>
+    <div class="tw"><table>
+      <thead><tr><th>Effect</th><th>Applied</th><th></th><th>Uptime</th><th>Longest</th></tr></thead>
+      <tbody class="fx-rows"></tbody>
+    </table></div>
+    <p class="sub">SWTOR only logs when an effect changes, so one already active at the start of the pull
+      and never refreshed or removed during it can't be seen here.${hiddenNpcs > 0
+        ? ` Showing the ${npcs.length} busiest of ${data.npc_targets_total} non-player targets.` : ''}</p>
+  </div>`;
+  const select = box.querySelector('select');
+  const body = box.querySelector('.fx-rows');
+  const draw = () => {
+    const t = data.targets.find(x => x.name === select.value);
+    body.innerHTML = t && t.effects.length ? t.effects.map(e => `<tr>
+      <td class="name">${esc(e.name)}</td>
+      <td class="dim">${e.applications || '—'}</td>
+      <td style="width:110px"><div class="meter" style="background:rgba(58,168,118,.18)">
+        <i style="width:${Math.min(100, e.uptime_pct).toFixed(0)}%;background:var(--good)"></i></div></td>
+      <td>${e.uptime_pct.toFixed(0)}% <span class="dim">(${e.uptime_seconds.toFixed(0)}s)</span></td>
+      <td class="dim">${e.longest_seconds.toFixed(0)}s</td></tr>`).join('')
+      : '<tr><td colspan="5" class="dim">No effects logged on this target.</td></tr>';
+  };
+  select.addEventListener('change', draw);
+  draw();
 }
 
 async function loadPullDeaths(pullNum, pull) {
@@ -1495,6 +1546,7 @@ async function ddShowPull(pull) {
   const tlBox = $('#dd-timeline-box');
   tlBox.innerHTML = '<div class="loading">Re-reading the log…</div>';
   $('#dd-deaths-box').innerHTML = '';
+  $('#dd-effects-box').innerHTML = '';
 
   try {
     const tl = await api(`/api/corpus/timeline?${q}`);
@@ -1513,6 +1565,11 @@ async function ddShowPull(pull) {
       renderDeathsInto($('#dd-deaths-box'), deaths, null);
     }
   } catch { /* no deaths section is the correct empty state, not an error */ }
+
+  try {
+    const fx = await api(`/api/corpus/effects?${q}`);
+    if (!fx.error) renderEffectsInto($('#dd-effects-box'), fx);
+  } catch { /* optional section */ }
 }
 
 $('#dd-rebuild').addEventListener('click', async () => {
