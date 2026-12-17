@@ -809,7 +809,8 @@ class TestRealLogRoutes:
         tank = next(t for t in body["targets"] if t["name"] == "Tank")
         assert tank["is_player"] is True
         assert tank["effects"] == [{"name": "Shield", "applications": 1, "uptime_seconds": 10.0,
-                                    "uptime_pct": 50.0, "longest_seconds": 10.0}]
+                                    "uptime_pct": 50.0, "longest_seconds": 10.0,
+                                    "dps_with": None, "dps_without": None}]   # no damage dealt
 
     def test_history_burndown_overlays_other_pulls_of_the_same_boss(self, env, tmp_path):
         base, tracker, *_ = env

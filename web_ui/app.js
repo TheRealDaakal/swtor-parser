@@ -495,6 +495,16 @@ async function loadPullEffects(pullNum) {
   renderEffectsInto(box, res);
 }
 
+/* "12,400 / 9,100 +36%": a player's DPS while an effect was up vs the rest of
+   the pull. Blank for enemies and when either side was too short to compare. */
+function effectDps(e) {
+  if (e.dps_with == null || e.dps_without == null) return '<span class="dim">—</span>';
+  const uplift = e.dps_without > 0 ? Math.round(100 * (e.dps_with - e.dps_without) / e.dps_without) : null;
+  const colour = uplift == null ? '' : (uplift >= 0 ? 'var(--good)' : 'var(--critical)');
+  return `${fmt(e.dps_with)} / ${fmt(e.dps_without)}` + (uplift == null ? '' :
+    ` <span style="color:${colour}">${uplift >= 0 ? '+' : ''}${uplift}%</span>`);
+}
+
 /* Buff/debuff uptime for one target at a time. The server returns every
    player plus the busiest few NPCs (see analysis/effects.py), so switching
    target is a local re-render, not another log re-read. */
@@ -512,11 +522,14 @@ function renderEffectsInto(box, data) {
       ${npcs.length ? `<optgroup label="Enemies &amp; others">${npcs.map(option).join('')}</optgroup>` : ''}
     </select></label></div>
     <div class="tw"><table>
-      <thead><tr><th>Effect</th><th>Applied</th><th></th><th>Uptime</th><th>Longest</th></tr></thead>
+      <thead><tr><th>Effect</th><th>Applied</th><th></th><th>Uptime</th><th>Longest</th>
+        <th title="This player's damage per second while the effect was up, versus the rest of the pull">DPS with / without</th></tr></thead>
       <tbody class="fx-rows"></tbody>
     </table></div>
     <p class="sub">SWTOR only logs when an effect changes, so one already active at the start of the pull
-      and never refreshed or removed during it can't be seen here.${hiddenNpcs > 0
+      and never refreshed or removed during it can't be seen here. "DPS with / without" compares a player's
+      damage while the effect was up to the rest of the pull: buffs often line up with burst phases, so it
+      shows a pattern, not proof the effect caused it.${hiddenNpcs > 0
         ? ` Showing the ${npcs.length} busiest of ${data.npc_targets_total} non-player targets.` : ''}</p>
   </div>`;
   const select = box.querySelector('select');
@@ -529,8 +542,9 @@ function renderEffectsInto(box, data) {
       <td style="width:110px"><div class="meter" style="background:rgba(58,168,118,.18)">
         <i style="width:${Math.min(100, e.uptime_pct).toFixed(0)}%;background:var(--good)"></i></div></td>
       <td>${e.uptime_pct.toFixed(0)}% <span class="dim">(${e.uptime_seconds.toFixed(0)}s)</span></td>
-      <td class="dim">${e.longest_seconds.toFixed(0)}s</td></tr>`).join('')
-      : '<tr><td colspan="5" class="dim">No effects logged on this target.</td></tr>';
+      <td class="dim">${e.longest_seconds.toFixed(0)}s</td>
+      <td>${effectDps(e)}</td></tr>`).join('')
+      : '<tr><td colspan="6" class="dim">No effects logged on this target.</td></tr>';
   };
   select.addEventListener('change', draw);
   draw();
