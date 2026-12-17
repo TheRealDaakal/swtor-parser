@@ -361,6 +361,22 @@ class TestOverlayProfilesRoutes:
             srv.server_close()
             thread.join(timeout=5)
 
+    def test_auto_rules_round_trip_through_the_routes_and_garbage_rows_are_dropped(self, env):
+        base, *_ = env
+        assert _get(base, "/api/overlay_profiles/auto") == (200, [])
+        status, body = _post(base, "/api/overlay_profiles/auto", {"rules": [
+            {"group_size": 8, "difficulty": "master", "profile": "Raid"},
+            {"group_size": "x", "profile": "Bad"},
+        ]})
+        assert status == 200 and body["ok"] is True
+        assert body["rules"] == [{"group_size": 8, "difficulty": "master", "profile": "Raid"}]
+        assert _get(base, "/api/overlay_profiles/auto")[1] == body["rules"]
+
+    def test_auto_rules_must_be_a_list(self, env):
+        base, *_ = env
+        status, body = _post(base, "/api/overlay_profiles/auto", {"rules": "nope"})
+        assert status == 400
+
     def test_list_reflects_storage_and_delete_removes_from_it(self, env):
         import storage
         base, *_ = env

@@ -811,6 +811,7 @@ $('#ov-clear').addEventListener('click', async () => {
 // ------------------------------------------------------- overlay profiles
 async function loadOverlayProfiles() {
   const names = await api('/api/overlay_profiles');
+  loadAutoRules(names);
   const tbody = $('#ovp-table tbody');
   const empty = $('#ovp-empty');
   if (!names.length) { tbody.innerHTML = ''; empty.style.display = ''; return; }
@@ -824,6 +825,51 @@ async function loadOverlayProfiles() {
       </td>
     </tr>`).join('');
 }
+
+let autoRules = [];
+
+function autoRuleLabel(r) {
+  const size = r.group_size ? `${r.group_size}-player` : 'any size';
+  const diff = r.difficulty ? r.difficulty[0].toUpperCase() + r.difficulty.slice(1) : 'any difficulty';
+  return `${size} · ${diff}`;
+}
+
+async function loadAutoRules(profileNames) {
+  autoRules = await api('/api/overlay_profiles/auto');
+  $('#ovr-profile').innerHTML = profileNames.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+  $('#ovr-add').disabled = !profileNames.length;
+  const tbody = $('#ovr-table tbody');
+  const empty = $('#ovr-empty');
+  if (!autoRules.length) { tbody.innerHTML = ''; empty.style.display = ''; return; }
+  empty.style.display = 'none';
+  tbody.innerHTML = autoRules.map((r, i) => `
+    <tr>
+      <td>${esc(autoRuleLabel(r))}</td>
+      <td>${esc(r.profile)}${profileNames.includes(r.profile) ? '' : ' <span class="dim">(deleted)</span>'}</td>
+      <td><button class="rule-del" onclick="removeAutoRule(${i})">remove</button></td>
+    </tr>`).join('');
+}
+
+async function saveAutoRules(rules) {
+  await post('/api/overlay_profiles/auto', { rules });
+  loadOverlayProfiles();
+}
+
+async function removeAutoRule(index) {
+  await saveAutoRules(autoRules.filter((_, i) => i !== index));
+}
+window.removeAutoRule = removeAutoRule;
+
+$('#ovr-add').addEventListener('click', async () => {
+  const profile = $('#ovr-profile').value;
+  if (!profile) return;
+  const size = $('#ovr-size').value;
+  await saveAutoRules([...autoRules, {
+    group_size: size ? parseInt(size, 10) : null,
+    difficulty: $('#ovr-diff').value || null,
+    profile,
+  }]);
+});
 
 async function applyOverlayProfile(name) {
   await post('/api/overlay_profiles/apply', { name });
