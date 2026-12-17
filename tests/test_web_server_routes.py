@@ -667,7 +667,7 @@ class TestCorpusRouteSuccessPaths:
         from web_server_helpers import CorpusState as _CS
         monkeypatch.setattr(_CS, "index", lambda self: fake_index)
 
-        for route in ("deaths", "timeline", "summary"):
+        for route in ("deaths", "timeline", "summary", "effects"):
             status, body = _get(
                 base, f"/api/corpus/{route}?file=combat_test.txt&start=1&end=7")
             assert status == 200, (route, body)
@@ -701,9 +701,35 @@ class TestRealLogRoutes:
         base, tracker, *_ = env
         sample = _write_sample_log(tmp_path)
         _add_pull(tracker, log_path=str(sample), start_line=1, end_line=7)
-        for route in ("deaths", "timeline", "summary"):
+        for route in ("deaths", "timeline", "summary", "effects"):
             status, body = _get(base, f"/api/history/1/{route}")
             assert status == 200, (route, body)
+
+    def test_history_effects_reports_the_holders_uptime(self, env, tmp_path):
+        base, tracker, *_ = env
+        lines = [
+            log_line("00:00:00.000", "@Tank#1", target="@Tank#1", ability="Shield {1}",
+                     effect_name="Shield {2}"),
+            log_line("00:00:10.000", "@Tank#1", target="@Tank#1", ability="Shield {1}",
+                     effect_type="RemoveEffect", effect_name="Shield {2}"),
+            log_line("00:00:20.000", "@Tank#1", effect_type="Event", effect_name="TargetSet {2}"),
+        ]
+        log = tmp_path / "effects.txt"
+        log.write_text("\n".join(lines) + "\n", encoding="cp1252")
+        _add_pull(tracker, log_path=str(log), start_line=1, end_line=3)
+        status, body = _get(base, "/api/history/1/effects")
+        assert status == 200
+        assert body["duration"] == 20.0
+        tank = next(t for t in body["targets"] if t["name"] == "Tank")
+        assert tank["is_player"] is True
+        assert tank["effects"] == [{"name": "Shield", "applications": 1, "uptime_seconds": 10.0,
+                                    "uptime_pct": 50.0, "longest_seconds": 10.0}]
+
+    def test_history_effects_404s_without_line_range_data(self, env):
+        base, tracker, *_ = env
+        _add_pull(tracker)   # no log_path / line range, like an imported/merged pull
+        status, body = _get_status(base, "/api/history/1/effects")
+        assert status == 404
 
     def test_import_merge_success(self, env, tmp_path):
         base, tracker, *_ = env
