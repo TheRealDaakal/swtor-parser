@@ -74,6 +74,8 @@ def _classify(event: CombatEvent, tail: str) -> None:
         advanced_class, _sep, discipline = event.effect_name.partition("/")
         event.advanced_class = advanced_class.strip() or None
         event.discipline = discipline.strip() or None
+        rating = _extract_amount(tail)
+        event.item_rating = int(rating) if rating > 0 else None
     effect_type_tight = (event.effect_type or "").lower().replace(" ", "")
     event.is_effect_removed = any(k in effect_type_tight for k in EFFECT_REMOVED_KEYWORDS)
     event.is_charges_modified = any(k in effect_type_tight for k in MODIFY_CHARGES_KEYWORDS)

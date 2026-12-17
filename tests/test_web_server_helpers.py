@@ -266,6 +266,21 @@ class TestBuildHistoryDetail:
         assert row["advanced_class"] == "Sniper"
         assert row["discipline"] == "Engineering"
 
+    def test_player_rows_carry_item_rating_live_and_in_history(self):
+        tracker = StatsTracker()
+        enc = Encounter()
+        enc.start_time = 0.0
+        enc.last_activity = 5.0
+        p = PlayerStats(name="Dps", is_player=True, item_rating=343)
+        p.damage_done = 1000.0
+        enc.players["Dps"] = p
+        tracker.history.append(enc)
+        assert build_history_detail(tracker, 0)["players"][0]["item_rating"] == 343
+
+        tracker.current = enc
+        live = build_live_snapshot(tracker, TimerEngine(), None, TauntTracker(), _Status())
+        assert live["players"][0]["item_rating"] == 343
+
 
 # --------------------------------------------------------------- build_ability_breakdown
 

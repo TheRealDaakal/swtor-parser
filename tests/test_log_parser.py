@@ -184,6 +184,22 @@ class TestDisciplineChanged:
         assert ev.advanced_class == "Sniper"
         assert ev.discipline == "Engineering"
 
+    def test_an_8_0_line_carries_a_per_player_item_rating(self):
+        # Real post-8.0 line (Dec 2026 raid log): a number in parens trails
+        # the event, absent on every pre-8.0 line.
+        raw = ("[15:50:27.307] [@Daakal#689842856990551|(4644.19,4697.51,710.02,167.84)|(1/603575)] "
+               "[] [] [DisciplineChanged {836045448953665}: Mercenary {16141111589108060476}"
+               "/Bodyguard {2031339142381600}] (343)")
+        ev = parse_line(raw, line_number=1)
+        assert ev.discipline == "Bodyguard"
+        assert ev.item_rating == 343
+
+    def test_a_pre_8_0_line_has_no_item_rating(self):
+        raw = ("[05:10:23.367] [@Kajuunn#690078345639354|(0,0,0,0)|(1/418004)] [] [] "
+               "[DisciplineChanged {836045448953665}: Sniper {16141046347418927959}"
+               "/Engineering {2031339142381592}]")
+        assert parse_line(raw, line_number=1).item_rating is None
+
     def test_unrelated_events_are_not_discipline_changes(self):
         ev = parse_line(log_line("00:00:00.000", "@Dps#1", target="Boss",
                                  effect_name="Damage {2}", amount="100"),

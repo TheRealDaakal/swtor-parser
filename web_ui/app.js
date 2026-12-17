@@ -21,8 +21,12 @@ const fmt = n => n == null ? '—' : Math.round(n).toLocaleString();
 // log's own DisciplineChanged broadcast -- blank (not "Unknown/Unknown")
 // until the first broadcast for that player has actually been seen, which
 // for a teammate usually lands within the first few seconds of a pull.
-const classTag = p => (p.advanced_class && p.discipline)
-  ? ` <span class="sub">${esc(p.advanced_class)}/${esc(p.discipline)}</span>` : '';
+const classTag = p => {
+  let html = '';
+  if (p.advanced_class && p.discipline) html += ` <span class="sub">${esc(p.advanced_class)}/${esc(p.discipline)}</span>`;
+  if (p.item_rating) html += ` <span class="sub" title="Item rating, as reported in the 8.0+ combat log">· ${p.item_rating}</span>`;
+  return html;
+};
 // Stat-tile contract: 1,284 / 12.9K / $4.2M -- anything under 10K keeps its
 // exact digits. Compacting 1,983 to "2K" throws away real precision.
 const compact = n => {

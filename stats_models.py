@@ -208,6 +208,9 @@ class PlayerStats:
     # respec is reflected, not stuck at pull start.
     advanced_class: Optional[str] = None
     discipline: Optional[str] = None
+    # Latest per-player rating from the 8.0+ DisciplineChanged value -- see
+    # CombatEvent.item_rating. Kept when a later broadcast lacks one.
+    item_rating: Optional[int] = None
 
     def dps(self, duration: float) -> float:
         return self.damage_done / duration if duration > 0 else 0.0
@@ -305,6 +308,7 @@ class PlayerStats:
             "is_player": self.is_player,
             "advanced_class": self.advanced_class,
             "discipline": self.discipline,
+            "item_rating": self.item_rating,
             "damage_attempts": self.damage_attempts,
             "damage_avoided": self.damage_avoided,
             "damage_crits": self.damage_crits,
@@ -339,6 +343,7 @@ class PlayerStats:
             is_player=d.get("is_player", False),
             advanced_class=d.get("advanced_class"),
             discipline=d.get("discipline"),
+            item_rating=d.get("item_rating"),
             damage_attempts=d.get("damage_attempts", 0),
             damage_avoided=d.get("damage_avoided", 0),
             damage_crits=d.get("damage_crits", 0),
@@ -480,6 +485,8 @@ class Encounter:
             p = self._get(event.source)
             p.advanced_class = event.advanced_class
             p.discipline = event.discipline
+            if event.item_rating:
+                p.item_rating = event.item_rating
 
         if event.is_combat_end and self.exit_combat_time is None:
             self.exit_combat_time = now
