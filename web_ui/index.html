@@ -307,6 +307,25 @@
         <tbody></tbody>
       </table></div>
       <p class="empty" id="ovp-empty" style="display:none">No saved profiles yet.</p>
+      <h3 style="margin-top:18px">Switch automatically</h3>
+      <p class="sub">When you zone into an instance that matches a rule, that profile is applied for you.
+        The first matching rule wins, so put specific rules (e.g. 8-player Master) before broad ones.
+        Open-world areas and the fleet never match, so they leave your layout alone.</p>
+      <div class="filters">
+        <label class="fld"><span>Group size</span><select id="ovr-size">
+          <option value="">Any</option><option value="4">4 (flashpoint)</option>
+          <option value="8">8</option><option value="16">16</option></select></label>
+        <label class="fld"><span>Difficulty</span><select id="ovr-diff">
+          <option value="">Any</option><option value="story">Story</option>
+          <option value="veteran">Veteran</option><option value="master">Master</option></select></label>
+        <label class="fld"><span>Profile</span><select id="ovr-profile"></select></label>
+        <button id="ovr-add">Add rule</button>
+      </div>
+      <div class="tw"><table id="ovr-table">
+        <thead><tr><th>When I enter</th><th>Apply profile</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <p class="empty" id="ovr-empty" style="display:none">No automatic rules yet.</p>
     </div>
     <div class="panel">
       <h2>Character Settings</h2>

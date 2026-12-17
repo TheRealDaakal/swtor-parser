@@ -34,6 +34,7 @@ from alacrity import register_alacrity_buffs
 from taunt_tracker import TauntTracker
 from aggro_tracker import AggroTracker
 from resource_tracker import ResourceTracker
+from auto_profile import AreaProfileSwitcher
 from gui import OverlayManager
 from app_runtime import (
     CharacterSettingsHolder,
@@ -65,6 +66,7 @@ def background_reader(
     taunt_tracker: TauntTracker,
     aggro_tracker: AggroTracker,
     resource_tracker: ResourceTracker,
+    area_switcher: AreaProfileSwitcher,
     status: StatusHolder,
     history_writer: "HistoryWriter",
     character_settings: "CharacterSettingsHolder",
@@ -165,6 +167,7 @@ def background_reader(
                                   alacrity_pct=character_settings.alacrity_pct)
                 taunt_tracker.feed(event, local_player_name=boss_state.local_player_name)
                 resource_tracker.feed(event, local_player_name=boss_state.local_player_name)
+                area_switcher.feed(event)
     except Exception as exc:  # keep the app alive even if the reader dies
         status.text = f"Reader error: {exc}"
 
@@ -259,6 +262,9 @@ def main():
     # rage/ammo/heat/Force) -- see resource_tracker.py for why this is only
     # ever a running net, never an absolute current/max bar.
     resource_tracker = ResourceTracker()
+    # Applies an overlay profile when you zone into a matching instance --
+    # see auto_profile.py. Read by OverlayManager on the Tk thread.
+    area_switcher = AreaProfileSwitcher()
     status = StatusHolder()
     history_writer = HistoryWriter(status)
     update_holder = UpdateHolder()
@@ -310,7 +316,8 @@ def main():
         thread = threading.Thread(
             target=background_reader,
             args=(log_dir, tracker, timer_engine, boss_state, hot_tracker, taunt_tracker,
-                  aggro_tracker, resource_tracker, status, history_writer, character_settings),
+                  aggro_tracker, resource_tracker, area_switcher, status, history_writer,
+                  character_settings),
             daemon=True,
         )
         thread.start()
@@ -334,7 +341,8 @@ def main():
     def _run_tk():
         manager = OverlayManager(tracker, timer_engine, boss_state=boss_state,
                                   hot_tracker=hot_tracker, taunt_tracker=taunt_tracker,
-                                  aggro_tracker=aggro_tracker, resource_tracker=resource_tracker)
+                                  aggro_tracker=aggro_tracker, resource_tracker=resource_tracker,
+                                  area_switcher=area_switcher)
         overlay_manager_ref["manager"] = manager
         overlay_manager_ready.set()
         manager.run()

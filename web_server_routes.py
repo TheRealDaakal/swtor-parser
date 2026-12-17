@@ -350,6 +350,9 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
             if u.path == "/api/overlay_profiles":
                 return self._json(overlay_manager.list_profiles())
 
+            if u.path == "/api/overlay_profiles/auto":
+                return self._json(storage.load_auto_profile_rules())
+
             if u.path == "/api/parsely_settings":
                 settings = dict(storage.load_parsely_settings())
                 settings.pop("password", None)  # never echo the stored password back
@@ -495,6 +498,12 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                     return self._json({"error": "name required"}, 400)
                 overlay_manager.apply_profile(name)
                 return self._json({"ok": True})
+
+            if u.path == "/api/overlay_profiles/auto":
+                rules = body.get("rules")
+                if not isinstance(rules, list):
+                    return self._json({"error": "rules must be a list"}, 400)
+                return self._json({"ok": True, "rules": storage.save_auto_profile_rules(rules)})
 
             if u.path == "/api/overlay_profiles/delete":
                 name = (body.get("name") or "").strip()

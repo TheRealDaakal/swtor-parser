@@ -77,7 +77,7 @@ def player_metric_rows(kind: str, enc, duration: float):
 
 class OverlayManager:
     def __init__(self, tracker, timer_engine, boss_state=None, hot_tracker=None, taunt_tracker=None,
-                 aggro_tracker=None, resource_tracker=None):
+                 aggro_tracker=None, resource_tracker=None, area_switcher=None):
         self.tracker = tracker
         self.timer_engine = timer_engine
         self.boss_state = boss_state
@@ -99,6 +99,10 @@ class OverlayManager:
             from resource_tracker import ResourceTracker
             resource_tracker = ResourceTracker()
         self.resource_tracker = resource_tracker
+        if area_switcher is None:
+            from auto_profile import AreaProfileSwitcher
+            area_switcher = AreaProfileSwitcher()
+        self.area_switcher = area_switcher
         # Which character's overlay layout is currently loaded -- None until
         # boss_state identifies the local player from the log. A tank alt
         # and a healer alt want different frames up, so the layout swaps in
@@ -515,6 +519,9 @@ class OverlayManager:
         resolve to a miss even between log events, and the floating bar
         overlays need their own render tick and their commands drained."""
         self._drain_commands()
+        auto_profile = self.area_switcher.take()
+        if auto_profile:
+            self._apply_profile_now(auto_profile)
         self.timer_engine.tick()
         # tick()'d here (not just on the reader thread) so a taunt that got
         # no reply at all still flips from pending to a visible miss --

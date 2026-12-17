@@ -387,6 +387,51 @@ def save_overlay_layout(layout: dict, character: Optional[str] = None) -> None:
     _write_overlay_layout_root(data)
 
 
+AUTO_PROFILE_DIFFICULTIES = ("story", "veteran", "master")
+
+
+def _clean_auto_rules(rules) -> list:
+    """Normalizes rules to {"group_size": int|None, "difficulty": str|None,
+    "profile": str} and drops anything malformed rather than failing the
+    whole save over one bad row."""
+    cleaned = []
+    for rule in rules if isinstance(rules, list) else []:
+        if not isinstance(rule, dict):
+            continue
+        profile = str(rule.get("profile") or "").strip()
+        if not profile:
+            continue
+        size = rule.get("group_size")
+        if size in (None, ""):
+            size = None
+        else:
+            try:
+                size = int(size)
+            except (TypeError, ValueError):
+                continue
+            if size <= 0:
+                continue
+        difficulty = str(rule.get("difficulty") or "").strip().lower() or None
+        if difficulty is not None and difficulty not in AUTO_PROFILE_DIFFICULTIES:
+            continue
+        cleaned.append({"group_size": size, "difficulty": difficulty, "profile": profile})
+    return cleaned
+
+
+def load_auto_profile_rules() -> list:
+    """Ordered rules for auto_profile.AreaProfileSwitcher: zone into an
+    instance matching a rule's group size/difficulty and that profile is
+    applied. Stored alongside the profiles themselves."""
+    return _clean_auto_rules(_read_overlay_layout_root().get("auto_rules", []))
+
+
+def save_auto_profile_rules(rules) -> list:
+    data = _read_overlay_layout_root()
+    data["auto_rules"] = _clean_auto_rules(rules)
+    _write_overlay_layout_root(data)
+    return data["auto_rules"]
+
+
 def list_overlay_profiles() -> list:
     """Names of saved overlay profiles (e.g. "Healing", "DPS Burn"),
     sorted -- a named, hand-saved snapshot a player switches to on
