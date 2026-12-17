@@ -182,3 +182,59 @@ def test_a_file_outside_the_index_is_refused(server, monkeypatch):
             "/api/corpus/deaths?start=1&end=2&file=" + urllib.parse.quote(bad, safe=""))
         assert status == 404, bad
         assert "no such log" in body["error"], bad
+
+
+# ------------------------------------------------------------ corpus burndown
+
+def _write_pull(path, hp_at):
+    """A tiny log: the boss at `hp_at[i]` of 10M HP at second i, one line each."""
+    from conftest import log_line
+    lines = [log_line(f"00:00:{i:06.3f}", "@Dps#1", target="Boss",
+                      ability="Smash {1}", effect_name="Damage {2}", amount="1000",
+                      target_hp=f"{int(10_000_000 * pct)}/10000000") + "\n"
+             for i, pct in enumerate(hp_at)]
+    path.write_text("".join(lines), encoding="utf-8")
+
+
+def _index(tmp_path):
+    a, b, c = tmp_path / "a.txt", tmp_path / "b.txt", tmp_path / "c.txt"
+    _write_pull(a, [1.0, 0.8, 0.5, 0.2])
+    _write_pull(b, [1.0, 0.9, 0.7])
+    _write_pull(c, [0.3, 0.2, 0.1])                       # opens low: a corpse, not a pull
+    enc = lambda n, boss_id="boss1": {"boss": "Boss", "boss_id": boss_id, "start_ts": "20:10:00.000",
+                                      "start_line": 1, "end_line": n, "duration": 3.0, "outcome": "wipe"}
+    return {"sessions": [
+        {"file": "a.txt", "path": str(a), "date": "2026-07-01", "time": "20:00:00", "encounters": [enc(4)]},
+        {"file": "b.txt", "path": str(b), "date": "2026-07-02", "time": "20:00:00", "encounters": [enc(3)]},
+        {"file": "c.txt", "path": str(c), "date": "2026-07-03", "time": "20:00:00", "encounters": [enc(3)]},
+        {"file": "d.txt", "path": str(a), "date": "2026-07-04", "time": "20:00:00",
+         "encounters": [enc(4, boss_id="other_boss")]},
+    ]}
+
+
+def test_corpus_burndown_overlays_other_pulls_of_the_same_boss(tmp_path):
+    from web_server_routes import _corpus_burndown
+    idx = _index(tmp_path)
+    out = _corpus_burndown(idx, idx["sessions"][0], 1, 4)
+    assert out["entity"] == "Boss"
+    mine, *others = out["pulls"]
+    assert mine["current"] and mine["label"] == "2026-07-01 20:10"
+    assert mine["lowest_pct"] == 20.0
+    # b is another real pull; c opens at 30% (a corpse); d is a different boss id
+    assert [p["label"] for p in others] == ["2026-07-02 20:10"]
+    assert others[0]["lowest_pct"] == 70.0 and not others[0]["current"]
+
+
+def test_corpus_burndown_for_a_pull_with_no_boss_sized_enemy_is_empty(tmp_path):
+    from web_server_routes import _corpus_burndown
+    p = tmp_path / "n.txt"
+    from conftest import log_line
+    p.write_text(log_line("00:00:00.000", "@Dps#1", target="Trash", ability="Smash {1}",
+                          effect_name="Damage {2}", amount="5", target_hp="100/1000") + "\n", encoding="utf-8")
+    idx = {"sessions": [{"file": "n.txt", "path": str(p), "date": "2026-07-01", "encounters": []}]}
+    assert _corpus_burndown(idx, idx["sessions"][0], 1, 1) == {"entity": None, "pulls": []}
+
+
+def test_corpus_burndown_route_validates_like_the_other_deep_dive_routes(server):
+    assert _status_of(server, "/api/corpus/burndown")[0] == 400                    # no range
+    assert _status_of(server, "/api/corpus/burndown?file=x&start=1&end=2")[0] == 409   # no index built

@@ -369,8 +369,9 @@ async function loadPullTimeline(pullNum, totalDuration) {
 /* Boss HP against time for this pull, laid over every other pull of the
    same boss in History (the server finds them; see _burndown_overlay).
    Loads only when opened -- each pull is a re-read of its slice of the log. */
-function renderBurndownInto(box, pullNum) {
+function renderBurndownInto(box, pullNum, url) {
   if (!box) return;
+  url = url || `/api/history/${pullNum}/burndown`;
   box.innerHTML = `<details class="panel">
     <summary style="cursor:pointer"><h2 style="display:inline">Boss burndown</h2>
       <span class="sub" style="margin-left:8px;font-weight:400">boss HP over time, this pull vs your other pulls of the same boss</span></summary>
@@ -381,7 +382,7 @@ function renderBurndownInto(box, pullNum) {
     if (!det.open || loaded) return;
     loaded = true;
     body.innerHTML = '<div class="loading">Reading the log…</div>';
-    const res = await api(`/api/history/${pullNum}/burndown`);
+    const res = await api(url);
     if (res.error || !res.entity) {
       body.innerHTML = '<div class="empty">No boss HP data in this pull (no enemy with a boss-sized health pool).</div>';
       return;
@@ -417,8 +418,8 @@ function drawBurndown(body, res) {
     .map(p => `<path d="${path(p)}" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="1.5"/>`).join('');
   const cur = res.pulls.find(p => p.current);
   const rows = [...res.pulls].sort((a, b) => (a.lowest_pct ?? 101) - (b.lowest_pct ?? 101)).map(p => `
-    <tr ${p.current ? 'style="font-weight:700"' : `class="clickable" onclick="openPull(${p.pull})"`}>
-      <td style="text-align:left">Pull ${p.pull}${p.current ? ' (this pull)' : ''}</td>
+    <tr ${p.current ? 'style="font-weight:700"' : (p.pull ? `class="clickable" onclick="openPull(${p.pull})"` : '')}>
+      <td style="text-align:left">${p.label ? esc(p.label) : `Pull ${p.pull}`}${p.current ? ' (this pull)' : ''}</td>
       <td>${clock(p.end)}</td><td>${p.lowest_pct == null ? '—' : p.lowest_pct.toFixed(1) + '%'}</td></tr>`).join('');
   body.innerHTML = `
     <div class="sub" style="margin-bottom:6px">${esc(res.entity)}${res.pulls.length < 2
@@ -1813,6 +1814,7 @@ async function ddShowPull(pull) {
   tlBox.innerHTML = '<div class="loading">Re-reading the log…</div>';
   $('#dd-deaths-box').innerHTML = '';
   $('#dd-effects-box').innerHTML = '';
+  renderBurndownInto($('#dd-burndown-box'), null, `/api/corpus/burndown?${q}`);
   renderLogInto($('#dd-log-box'), params => `/api/corpus/log?${q}&${params}`);
 
   try {

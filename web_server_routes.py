@@ -65,6 +65,35 @@ def _burndown_overlay(tracker, idx: int) -> dict:
     return {"entity": mine["entity"], "pulls": pulls}
 
 
+def _corpus_burndown(idx: dict, session: dict, start_line: int, end_line: int) -> dict:
+    """Deep Dive's version of the burndown: this pull's boss-HP curve over the
+    other indexed pulls of the SAME boss (any session, newest first, capped),
+    labelled by date since corpus pulls have no History number."""
+    from analysis import burndown, corpus
+    mine = burndown.build_burndown(session["path"], start_line, end_line)
+    if not mine["entity"]:
+        return {"entity": None, "pulls": []}
+    here = next((e for e in session.get("encounters", [])
+                 if e.get("start_line") == start_line and e.get("end_line") == end_line), None)
+    label = lambda s, e: f"{s.get('date') or '?'} {(e.get('start_ts') or '')[:5]}".strip()
+    pulls = [dict(mine, label=label(session, here or {}), current=True)]
+    boss_id = here.get("boss_id") if here else None
+    if boss_id:
+        others = [(s, e) for s, e in corpus.boss_encounters(idx, boss_id)
+                  if not (s.get("file") == session.get("file") and e.get("start_line") == start_line)]
+        for s, e in reversed(others):                  # newest first
+            if len(pulls) > BURNDOWN_MAX_OTHERS or not s.get("path"):
+                continue
+            try:
+                other = burndown.build_burndown(s["path"], e["start_line"], e["end_line"],
+                                                entity=mine["entity"])
+            except OSError:
+                continue
+            if other["series"] and other["series"][0][1] >= 90:    # see _burndown_overlay
+                pulls.append(dict(other, label=label(s, e), current=False))
+    return {"entity": mine["entity"], "pulls": pulls}
+
+
 def _page_args(qs) -> dict:
     """offset/limit from a query string; junk falls back to the defaults
     (log_view clamps the range itself)."""
@@ -279,7 +308,7 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
             # caller-supplied name onto a directory is how you get path
             # traversal.
             if u.path in ("/api/corpus/deaths", "/api/corpus/timeline", "/api/corpus/summary",
-                          "/api/corpus/effects", "/api/corpus/log"):
+                          "/api/corpus/effects", "/api/corpus/log", "/api/corpus/burndown"):
                 qs = parse_qs(u.query)
                 fname = (qs.get("file", [""])[0]).strip()
                 try:
@@ -307,6 +336,8 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                     if u.path == "/api/corpus/effects":
                         from analysis import effects
                         return self._json(effects.build_effect_uptime(path, start_line, end_line))
+                    if u.path == "/api/corpus/burndown":
+                        return self._json(_corpus_burndown(idx, session, start_line, end_line))
                     if u.path == "/api/corpus/log":
                         from analysis import log_view
                         return self._json(log_view.build_log_page(
