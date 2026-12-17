@@ -32,6 +32,19 @@ WINDOW_SECONDS = 12.0
 
 _CD_BY_NAME = {d.label: d for d in DEFENSIVE_COOLDOWNS}
 
+# Environmental damage (falling) is logged as the VICTIM acting on nobody --
+# source = the player, no target, no ability -- e.g.
+# "[@Tank] [] [] [Event: FallingDamage] (27427.0)". Every "who hit the
+# victim" check above keys on target == victim, so without this a fall never
+# shows up in the "what killed you" window at all.
+_ENVIRONMENT_SOURCE = "Environment"
+_ENVIRONMENT_LABELS = {"FallingDamage": "Falling damage"}
+
+
+def _is_environmental_damage_to(ev, victim: str) -> bool:
+    return bool(ev.is_damage and ev.amount and ev.source == victim
+                and not ev.target and not ev.ability)
+
 
 def analyze_deaths(path: str, start_line: Optional[int], end_line: Optional[int],
                    player: Optional[str] = None,
@@ -94,7 +107,8 @@ def analyze_deaths(path: str, start_line: Optional[int], end_line: Optional[int]
 
         for prev in events[max(0, idx - 4000):idx]:
             pt = t(prev)
-            if pt < lo_t or prev.target != victim:
+            environmental = _is_environmental_damage_to(prev, victim)
+            if pt < lo_t or (prev.target != victim and not environmental):
                 continue
             if prev.hp_current is not None and prev.hp_max:
                 hp_track.append({"t": round(pt - death_t, 2),
@@ -102,19 +116,22 @@ def analyze_deaths(path: str, start_line: Optional[int], end_line: Optional[int]
             if not (prev.is_damage and prev.amount):
                 continue
             key = prev.ability or prev.effect_name or "Unknown"
+            if environmental:
+                key = _ENVIRONMENT_LABELS.get(prev.effect_name, prev.effect_name or "Environment")
             row = by_ability.setdefault(key, {"ability": key, "total": 0.0, "hits": 0,
                                               "max": 0.0, "sources": set()})
             row["total"] += prev.amount
             row["hits"] += 1
             row["max"] = max(row["max"], prev.amount)
-            if prev.source:
-                row["sources"].add(prev.source)
-                by_source[prev.source] = by_source.get(prev.source, 0.0) + prev.amount
+            source = _ENVIRONMENT_SOURCE if environmental else prev.source
+            if source:
+                row["sources"].add(source)
+                by_source[source] = by_source.get(source, 0.0) + prev.amount
             total += prev.amount
             timeline.append({
                 "t": round(pt - death_t, 2),
                 "ability": key,
-                "source": prev.source,
+                "source": source,
                 "amount": round(prev.amount),
             })
 
