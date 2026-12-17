@@ -1,11 +1,11 @@
 {
-  "id": "nul_acolyte",
-  "name": "Nul Acolyte",
+  "id": "vunsilla_akossa",
+  "name": "Vunsilla Akossa",
   "boss_names": [
-    "Nul Acolyte"
+    "Vunsilla Akossa"
   ],
   "boss_npc_ids": [
-    "4922389003501568"
+    "4946380690817024"
   ],
   "phases": [
     {

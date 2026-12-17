@@ -1,0 +1,18 @@
+{
+  "id": "force_experiment_v_0r",
+  "name": "Force Experiment V-0R",
+  "boss_names": [
+    "Force Experiment V-0R"
+  ],
+  "boss_npc_ids": [
+    "4932512241418240"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

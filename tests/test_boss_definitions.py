@@ -414,3 +414,49 @@ class TestBundledTimerInvariants:
                 if m and not t.get("group_sizes"):
                     offenders.append(f"{d.get('name')}: {t.get('id')}")
         assert not offenders, "timers whose id encodes a group size but don't declare it:\n" + "\n".join(offenders)
+
+
+class TestChildrenOfNulRecognition:
+    """Children of Nul is recognition-only: names + NPC ids, no mechanics yet.
+
+    The first cut (462562f) named three bosses from an older BARAS snapshot --
+    Nul Acolyte / Force Beast / Last Daughter. The current operation data
+    gives the same NPC ids different bosses: Kenox Oro / Force Experiment V-0R
+    / Vunsilla Akossa (Last Daughter is a non-kill add in Engine Antechamber,
+    under a different id). None of these ids has appeared in a local log yet,
+    so this pins the data, not a verified recognition."""
+
+    EXPECTED = {
+        "kenox_oro": ("Kenox Oro", ["4922389003501568"]),
+        "force_experiment_v_0r": ("Force Experiment V-0R", ["4932512241418240"]),
+        "vunsilla_akossa": ("Vunsilla Akossa", ["4946380690817024"]),
+        "engine_antechamber": ("Engine Antechamber",
+                               ["4946333446176768", "4946329151209472"]),
+    }
+
+    def _bundled(self):
+        from pathlib import Path
+        from boss_definitions import load_definitions
+        return load_definitions(
+            Path(__file__).resolve().parent.parent / "boss_definitions_bundled")
+
+    def test_the_four_encounters_load_with_their_npc_ids(self):
+        defs = self._bundled()
+        for enc_id, (name, npc_ids) in self.EXPECTED.items():
+            assert enc_id in defs, enc_id
+            assert defs[enc_id].name == name
+            assert [str(n) for n in defs[enc_id].boss_npc_ids] == npc_ids
+
+    def test_the_superseded_names_are_gone(self):
+        defs = self._bundled()
+        for old in ("nul_acolyte", "force_beast", "last_daughter"):
+            assert old not in defs
+
+    def test_no_npc_id_is_claimed_by_two_definitions(self):
+        from collections import defaultdict
+        owners = defaultdict(list)
+        for d in self._bundled().values():
+            for n in d.boss_npc_ids:
+                owners[str(n)].append(d.id)
+        clashes = {n: ids for n, ids in owners.items() if len(ids) > 1}
+        assert not clashes, clashes
