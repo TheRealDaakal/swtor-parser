@@ -81,6 +81,17 @@ class BossEncounterState:
         # already use). None until the first such event arrives.
         self.boss_hp_current: Optional[float] = None
         self.boss_hp_max: Optional[float] = None
+        # Which body boss_hp_current/max describe. Matters in fights with
+        # several boss_names bodies (twin bosses, a boss plus its adds): the
+        # reading used to be "whichever body was hit last", so the bar jumped
+        # between bodies with every hit. Now each body's HP is tracked on its
+        # own and the bar follows the one the local player has TARGETED (the
+        # log's own TargetSet events say which), falling back to the most
+        # recently hit body when nothing is targeted.
+        self.boss_hp_name: Optional[str] = None
+        self._body_hp: dict = {}
+        self._last_body: Optional[str] = None
+        self.my_target: Optional[str] = None
         # Who the boss is currently attacking -- the target of the most
         # recent event where a boss_names entity was the SOURCE and the
         # target was a player. Multi-body encounters (several simultaneous
@@ -104,11 +115,41 @@ class BossEncounterState:
         if self.active_boss is None:
             return
         names = self.active_boss.boss_names
+        is_event = event.effect_type == "Event"
+        if (is_event and event.source == self.local_player_name
+                and self.local_player_name is not None):
+            if event.effect_name.startswith("TargetSet"):
+                self.my_target = event.target or None
+            elif event.effect_name.startswith("TargetCleared"):
+                self.my_target = None
         if event.target in names and event.hp_current is not None and event.hp_max:
-            self.boss_hp_current = event.hp_current
-            self.boss_hp_max = event.hp_max
+            self._body_hp[event.target] = (event.hp_current, event.hp_max)
+            # Somebody merely SELECTING a body isn't a hit on it, so it
+            # doesn't make it "the most recent" one -- its HP is still taken.
+            if not (is_event and event.effect_name.startswith("Target")):
+                self._last_body = event.target
         if event.source in names and event.target_is_player and event.target:
             self.boss_target = event.target
+        # A boss's own TargetSet is a direct statement of who it is facing,
+        # better than inferring it from whoever it last hit.
+        if (is_event and event.source in names and event.target_is_player and event.target
+                and event.effect_name.startswith("TargetSet")):
+            self.boss_target = event.target
+        self._refresh_displayed_hp()
+
+    def _refresh_displayed_hp(self) -> None:
+        if self.my_target in self._body_hp:
+            body = self.my_target
+        elif self._body_hp:
+            # Not targeting a boss body: show the biggest health pool (the
+            # boss itself, not its hands/adds), the most recently hit body
+            # breaking a tie between equals (twin bosses).
+            body = max(self._body_hp, key=lambda n: (self._body_hp[n][1], n == self._last_body))
+        else:
+            return
+        if body in self._body_hp:
+            self.boss_hp_name = body
+            self.boss_hp_current, self.boss_hp_max = self._body_hp[body]
 
     def boss_hp_percent(self) -> Optional[float]:
         if self.boss_hp_current is None or not self.boss_hp_max:
@@ -128,6 +169,10 @@ class BossEncounterState:
         self._changed_counter_ids = set()
         self.boss_hp_current = None
         self.boss_hp_max = None
+        self.boss_hp_name = None
+        self._body_hp = {}
+        self._last_body = None
+        self.my_target = None
         self.boss_target = None
         self._combat_start_event = None
         self._combat_start_at = None
