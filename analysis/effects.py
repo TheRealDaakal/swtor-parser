@@ -29,6 +29,7 @@ Limits that are inherent to the log, not guessed around:
   doesn't restart the interval (SWTOR logs refreshes as plain ApplyEffects).
 """
 
+import bisect
 from typing import Dict, List, Optional, Tuple
 
 from analysis.events import load_encounter_events
@@ -39,6 +40,15 @@ from log_merger import LogClock
 # response (and the page) stay readable.
 MAX_NPC_TARGETS = 20
 MAX_EFFECTS_PER_TARGET = 80
+# DPS with/without an effect is only reported when both sides have at least
+# this much time behind them -- a 2-second sample of either is just noise.
+MIN_COMPARE_SECONDS = 5.0
+# ...and the effect must cover at least this share of the player's damage
+# window, and no more than (1 - this): otherwise one side is too thin.
+MIN_UPTIME_SHARE = 0.10
+# ...and each side needs this many landed hits behind it, so a "DPS" built from
+# two hits isn't reported as if it meant something.
+MIN_COMPARE_HITS = 10
 
 
 def _is_apply(ev) -> bool:
@@ -59,6 +69,10 @@ def compute_effect_uptime(events, max_npc_targets: int = MAX_NPC_TARGETS) -> dic
     # target -> effect -> [applications, seconds, longest_single]
     stats: Dict[str, Dict[str, List[float]]] = {}
     is_player: Dict[str, bool] = {}
+    # (target, effect) -> [(start, end), ...], and each source's landed
+    # damage as (time, amount) in log order -- for "DPS while it was up".
+    intervals: Dict[Tuple[str, str], List[Tuple[float, float]]] = {}
+    damage_by_source: Dict[str, List[Tuple[float, float]]] = {}
 
     def row(target: str, effect: str) -> List[float]:
         return stats.setdefault(target, {}).setdefault(effect, [0, 0.0, 0.0])
@@ -68,6 +82,7 @@ def compute_effect_uptime(events, max_npc_targets: int = MAX_NPC_TARGETS) -> dic
         span = max(0.0, at - since)
         r[1] += span
         r[2] = max(r[2], span)
+        intervals.setdefault((target, effect), []).append((since, at))
 
     for ev in events:
         t = clock(ev.timestamp or "")
@@ -79,6 +94,9 @@ def compute_effect_uptime(events, max_npc_targets: int = MAX_NPC_TARGETS) -> dic
             for key in [k for k in open_since if k[0] == ev.target]:
                 close(key[0], key[1], t, open_since.pop(key))
             continue
+
+        if ev.is_damage and ev.ability and ev.amount and ev.source:
+            damage_by_source.setdefault(ev.source, []).append((t, ev.amount))
 
         if not ev.effect_name or not ev.target:
             continue
@@ -104,18 +122,75 @@ def compute_effect_uptime(events, max_npc_targets: int = MAX_NPC_TARGETS) -> dic
 
     duration = max(0.0, last_t - (t0 if t0 is not None else last_t))
 
+    # Per-source running totals so "damage inside [a, b]" is two bisects.
+    cumulative: Dict[str, Tuple[List[float], List[float]]] = {}
+    for src, hits in damage_by_source.items():
+        times, running, total = [], [], 0.0
+        for ht, amt in hits:
+            total += amt
+            times.append(ht)
+            running.append(total)
+        cumulative[src] = (times, running)
+
+    def damage_between(src: str, a: float, b: float) -> Tuple[float, int]:
+        """(damage, number of hits) in [a, b)."""
+        times, running = cumulative[src]
+        # Half-open [a, b): a hit logged at the very instant the effect ended
+        # belongs to the time after it, not inside it.
+        lo = bisect.bisect_left(times, a)
+        hi = bisect.bisect_left(times, b)
+        before = running[lo - 1] if lo > 0 else 0.0
+        return (running[hi - 1] if hi > 0 else 0.0) - before, hi - lo
+
+    def dps_split(target: str, effect: str):
+        """(DPS while `effect` was up on `target`, DPS the rest of the time
+        they were actually dealing damage), for a player; (None, None) when
+        the comparison would be meaningless.
+
+        Measured only over the player's own damage window -- first to last
+        landed hit -- so time before the pull, after it, or spent dead isn't
+        mistaken for "the effect was down". An effect up for nearly all of
+        that window (or almost none of it) has no fair "without" side to
+        compare against, so it gets nothing rather than a wild percentage.
+        A comparison, not proof the effect caused the difference: buffs often
+        line up with burst phases anyway."""
+        if target not in cumulative:
+            return None, None
+        times, running = cumulative[target]
+        w0, w1 = times[0], times[-1]
+        window = w1 - w0
+        clipped = []
+        for a, b in intervals.get((target, effect), []):
+            a, b = max(a, w0), min(b, w1 + 1e-6)
+            if b > a:
+                clipped.append((a, b))
+        up_seconds = sum(b - a for a, b in clipped)
+        down_seconds = window - up_seconds
+        if up_seconds < MIN_COMPARE_SECONDS or down_seconds < MIN_COMPARE_SECONDS:
+            return None, None
+        if not (MIN_UPTIME_SHARE <= up_seconds / window <= 1.0 - MIN_UPTIME_SHARE):
+            return None, None
+        parts = [damage_between(target, a, b) for a, b in clipped]
+        inside, hits_in = sum(d for d, _n in parts), sum(n for _d, n in parts)
+        if hits_in < MIN_COMPARE_HITS or len(times) - hits_in < MIN_COMPARE_HITS:
+            return None, None
+        return round(inside / up_seconds), round((running[-1] - inside) / down_seconds)
+
     targets = []
     for name, effects in stats.items():
-        rows = [
-            {
+        rows = []
+        for effect, r in effects.items():
+            with_dps, without_dps = (dps_split(name, effect) if is_player.get(name)
+                                     else (None, None))
+            rows.append({
                 "name": effect,
                 "applications": int(r[0]),
                 "uptime_seconds": round(r[1], 1),
                 "uptime_pct": round(100.0 * r[1] / duration, 1) if duration > 0 else 0.0,
                 "longest_seconds": round(r[2], 1),
-            }
-            for effect, r in effects.items()
-        ]
+                "dps_with": with_dps,
+                "dps_without": without_dps,
+            })
         rows.sort(key=lambda e: (-e["uptime_seconds"], -e["applications"], e["name"]))
         targets.append({
             "name": name,
