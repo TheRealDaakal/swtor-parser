@@ -305,6 +305,7 @@ def load_timer_rules() -> List[TimerRule]:
                 warn_seconds_before=d.get("warn_seconds_before", 0.0),
                 audio_path=d.get("audio_path"),
                 countdown_from=d.get("countdown_from", 0),
+                alert_at_stacks=d.get("alert_at_stacks", 0),
             )
         )
     return rules
@@ -322,6 +323,7 @@ def save_timer_rules(rules: List[TimerRule]) -> None:
             "warn_seconds_before": r.warn_seconds_before,
             "audio_path": r.audio_path,
             "countdown_from": r.countdown_from,
+            "alert_at_stacks": r.alert_at_stacks,
         }
         for r in rules
     ]

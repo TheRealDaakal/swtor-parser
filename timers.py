@@ -32,6 +32,7 @@ GUI refresh loop) so the warn-before-expiry alert fires even between log
 events.
 """
 
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -39,6 +40,9 @@ from typing import List, Optional
 
 from log_parser import CombatEvent
 import audio
+
+# "6 charges {id}" -- the charge count SWTOR puts in an effect's value group.
+_CHARGES_RE = re.compile(r"(\d+)\s+charges?", re.IGNORECASE)
 
 
 def sound_layer(category: str, is_alert: bool) -> str:
@@ -143,6 +147,12 @@ class TimerRule:
     # down through the final stretch") and a timer can reasonably want
     # both, or either alone.
     countdown_from: int = 0
+    # A STACK ALERT rather than a timer: when the matched effect reaches this
+    # many charges ON YOU, announce it once (e.g. Supercharge at 5 stacks).
+    # 0 (the default) means an ordinary timer rule. A stack-alert rule starts
+    # no countdown, so duration_seconds is ignored. Helpful when watching a
+    # tiny buff icon is hard -- an audible cue instead of a glance.
+    alert_at_stacks: int = 0
 
     def armed_for(self, boss_id: Optional[str], phase_id: Optional[str]) -> bool:
         if self.required_boss is None:
@@ -224,6 +234,10 @@ class TimerEngine:
         # definition can chain off "that other timer just began" as well as
         # "that other timer finally ended" (BARAS's `timer_started`).
         self._recently_started_ids: List[str] = []
+        # (keyword, threshold, target) of stack alerts already announced, so
+        # one doesn't repeat on every further charge change at/above the
+        # threshold -- see _feed_stack_alert.
+        self._stack_fired: set = set()
         # Guards all state above: fed from the background log-reader thread
         # (main.py) and read/mutated from the Tk GUI thread's refresh loop
         # (gui.py) roughly every 500ms -- without this, concurrent tick()s
@@ -368,6 +382,34 @@ class TimerEngine:
             ]
             return max(remainings) if remainings else None
 
+    def _feed_stack_alert(self, rule: "TimerRule", event: CombatEvent, haystack: str,
+                          local_player_name: Optional[str]) -> None:
+        """Fires rule's alert once when the matched effect's charge count on
+        the local player reaches rule.alert_at_stacks, and re-arms when the
+        count drops back below it or the effect ends. Caller holds the lock."""
+        if rule.keyword.lower() not in haystack:
+            return
+        if local_player_name is not None and event.target != local_player_name:
+            return  # only your own stacks -- a teammate's buff isn't your alert
+        key = (rule.keyword.lower(), rule.alert_at_stacks, event.target)
+        if event.is_effect_removed:
+            self._stack_fired.discard(key)
+            return
+        m = next((_CHARGES_RE.search(v) for v in event.values if _CHARGES_RE.search(v)), None)
+        if not m:
+            return
+        charges = int(m.group(1))
+        if charges < rule.alert_at_stacks:
+            self._stack_fired.discard(key)
+        elif key not in self._stack_fired:
+            self._stack_fired.add(key)
+            # A short on-screen alert too, not just sound; start_timer also
+            # speaks it (or plays the attached .wav) via announce_on_start.
+            self.start_timer(
+                f"{rule.label} x{rule.alert_at_stacks}", 4.0, voice_alert=rule.voice_alert,
+                category="custom", is_alert=True, audio_path=rule.audio_path,
+            )
+
     def feed(
         self, event: CombatEvent, boss_id: Optional[str] = None, phase_id: Optional[str] = None,
         local_player_name: Optional[str] = None, alacrity_pct: float = 0.0,
@@ -392,6 +434,9 @@ class TimerEngine:
             haystack = " ".join(filter(None, [event.ability, event.effect_name])).lower()
             for rule in self.rules:
                 if not rule.armed_for(boss_id, phase_id):
+                    continue
+                if rule.alert_at_stacks > 0:
+                    self._feed_stack_alert(rule, event, haystack, local_player_name)
                     continue
                 if rule.keyword.lower() not in haystack:
                     continue
