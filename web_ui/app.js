@@ -783,6 +783,10 @@ $('#t-add').addEventListener('click', async () => {
 async function loadOverlays() {
   const state = await api('/api/overlays');
   $('#ov-lock').checked = state.locked;
+  const hk = state.lock_hotkey || {};
+  if (document.activeElement !== $('#ov-hotkey')) $('#ov-hotkey').value = hk.combo || '';
+  $('#ov-hotkey-status').textContent = !hk.combo ? 'No hotkey set.'
+    : hk.error ? `Not active: ${hk.error}` : `Active: ${hk.combo}`;
   const box = $('#overlay-groups');
   box.innerHTML = state.groups.map(group => `
     <div class="panel overlay-group">
@@ -803,6 +807,13 @@ window.toggleOverlay = toggleOverlay;
 $('#ov-lock').addEventListener('change', async e => {
   await post('/api/overlays/lock', { locked: e.target.checked });
 });
+async function setLockHotkey(combo) {
+  const res = await post('/api/overlays/lock_hotkey', { combo });
+  if (res.error) $('#ov-hotkey-status').textContent = res.error;
+  else loadOverlays();
+}
+$('#ov-hotkey-set').addEventListener('click', () => setLockHotkey($('#ov-hotkey').value.trim()));
+$('#ov-hotkey-clear').addEventListener('click', () => { $('#ov-hotkey').value = ''; setLockHotkey(''); });
 $('#ov-clear').addEventListener('click', async () => {
   await post('/api/overlays/clear');
   loadOverlays();

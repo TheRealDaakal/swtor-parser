@@ -291,6 +291,15 @@
         <label class="fld"><input type="checkbox" id="ov-lock"><span>Lock positions</span></label>
         <button id="ov-clear">Clear all</button>
       </div>
+      <div class="filters">
+        <label class="fld"><span>Lock hotkey</span>
+          <input id="ov-hotkey" size="16" placeholder="e.g. ctrl+alt+l"></label>
+        <button id="ov-hotkey-set">Set</button>
+        <button id="ov-hotkey-clear">Clear</button>
+        <span class="sub" id="ov-hotkey-status"></span>
+      </div>
+      <p class="sub">Toggles Lock positions from inside the game. Off until you set one; pick a combination
+        your game keybinds and other apps don't use. It only listens for that one combination.</p>
       <div id="overlay-groups" class="live-grid"></div>
     </div>
     <div class="panel">
