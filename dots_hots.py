@@ -129,6 +129,15 @@ DOTS: List[DotHotDefinition] = [
     DotHotDefinition('Corrosive Grenade (Sniper)', duration_seconds=24.0, is_affected_by_alacrity=True),  # unverified: BARAS name, not in this user's corpus (alacrity flag IS confirmed from BARAS's table)
     DotHotDefinition('Creeping Terror', duration_seconds=18.0, is_affected_by_alacrity=True),
     DotHotDefinition('Discharge', duration_seconds=18.0, is_affected_by_alacrity=True),
+    # Escalating Terror is NOT in BARAS's table -- measured from this user's
+    # own logs (apply -> remove on the same target, 2026-12): 222 spans, p10
+    # 10.0 s / median 10.1 s, a clean 10 s. Alacrity scaling can't be verified
+    # from a log (no line reports the stat), so it stays at the default False
+    # rather than a guess.
+    # Voltage was deliberately NOT added: its duration is noisy (mode 15 s, but
+    # only 18% of clean spans) and a keyword rule for "Voltage" would also
+    # match the unrelated "Discharging Voltage" effect (keywords are substrings).
+    DotHotDefinition('Escalating Terror', duration_seconds=10.0),
     DotHotDefinition('Force Breach', duration_seconds=18.0, is_affected_by_alacrity=True),
     DotHotDefinition('Force Rend', duration_seconds=9.0, is_affected_by_alacrity=True),
     DotHotDefinition('Hemorrhaging Blast', duration_seconds=10.0, is_affected_by_alacrity=False),
@@ -158,6 +167,12 @@ DOTS: List[DotHotDefinition] = [
 HOTS: List[DotHotDefinition] = [
     DotHotDefinition('Force Armor', duration_seconds=30.0, is_affected_by_alacrity=False),  # unverified: BARAS name, not in this user's corpus (alacrity flag IS confirmed from BARAS's table)
     DotHotDefinition('Kolto Probe', duration_seconds=21.0, is_affected_by_alacrity=True),
+    # A charge-based absorb shield, measured from this user's logs: 4,756
+    # spans, median 20.2 s (p10 13 s -- the shield being used up early). The
+    # mechanic that its duration grows ~1 s per charge change is NOT modelled;
+    # 20 s is the base, so a heavily-hit Dark Ward may show as up for slightly
+    # less than it really is. Not alacrity-affected (absorb, not ticking).
+    DotHotDefinition('Dark Ward', duration_seconds=20.0),
     # Mercenary/Commando's Kolto Missile channel -- logs as its own ability
     # name ("Kolto Pods"), separate from "Kolto Missile" itself, ticking ~3
     # times about 0.9s apart (real spacing measured from this user's own
