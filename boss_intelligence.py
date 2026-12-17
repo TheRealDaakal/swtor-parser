@@ -49,6 +49,9 @@ class BossEncounterState:
         self.active_phase_id: Optional[str] = None
         self.history: List[PhaseChange] = []
         self.counters: Dict[str, float] = {}
+        # Per-counter, per-target effect stack snapshots for BARAS-style
+        # track_effect_stacks aggregation.
+        self._effect_stacks: Dict[str, Dict[str, float]] = {}
         self.seen_entities: set = set()
         self.fired_hp_thresholds: set = set()
         self.fired_counter_reaches: set = set()
@@ -70,6 +73,8 @@ class BossEncounterState:
         # AreaEntered arrives.
         self.difficulty: Optional[str] = None
         self.group_size: Optional[int] = None
+        # Area ID persists across pulls inside the same operation, just like difficulty.
+        self.area_id: Optional[str] = None
         # Best-effort local player detection: first player entity seen this
         # whole run (not reset between pulls). Same heuristic BARAS itself
         # uses -- not a guaranteed-correct identification in a full group,
@@ -163,6 +168,7 @@ class BossEncounterState:
         self.active_boss = None
         self.active_phase_id = None
         self.counters = {}
+        self._effect_stacks = {}
         self.seen_entities = set()
         self.fired_hp_thresholds = set()
         self.fired_counter_reaches = set()
@@ -179,6 +185,7 @@ class BossEncounterState:
 
     def _init_counters(self) -> None:
         self.counters = {c.id: c.initial_value for c in self.active_boss.counters}
+        self._effect_stacks = {c.id: {} for c in self.active_boss.counters if c.track_effect_ids}
 
     def _update_counters(self, ctx: EvalContext) -> None:
         """Applies counter changes for this event, and records which counters
@@ -190,11 +197,31 @@ class BossEncounterState:
             before = self.counters.get(c.id, c.initial_value)
             if c.reset_on and c.reset_on.matches(ctx):
                 self.counters[c.id] = c.initial_value
+                if c.track_effect_ids:
+                    self._effect_stacks.setdefault(c.id, {}).clear()
             else:
                 if c.increment_on and c.increment_on.matches(ctx):
                     self.counters[c.id] = self.counters.get(c.id, c.initial_value) + 1
                 if c.decrement_on and c.decrement_on.matches(ctx):
                     self.counters[c.id] = self.counters.get(c.id, c.initial_value) - 1
+                if c.track_effect_ids and ctx.event.effect_id in c.track_effect_ids:
+                    target = ctx.event.target or ctx.event.source or "__unknown__"
+                    stacks = self._effect_stacks.setdefault(c.id, {})
+                    if ctx.event.is_effect_removed:
+                        stacks.pop(target, None)
+                    elif ctx.event.effect_stack_count is not None:
+                        if c.track_effect_target == "local_player" and target != self.local_player_name:
+                            pass
+                        else:
+                            stacks[target] = float(ctx.event.effect_stack_count)
+                    if stacks:
+                        if c.track_effect_aggregation == "sum":
+                            self.counters[c.id] = sum(stacks.values())
+                        else:
+                            # BARAS uses aggregation="max" for Children of Nul.
+                            self.counters[c.id] = max(stacks.values())
+                    else:
+                        self.counters[c.id] = c.initial_value
             if self.counters.get(c.id, c.initial_value) != before:
                 self._changed_counter_ids.add(c.id)
 
@@ -214,14 +241,18 @@ class BossEncounterState:
             recently_started_timer_ids=started_ids if started_ids is not None else [],
             changed_counter_ids=self._changed_counter_ids,
             timer_engine=timer_engine,
+            area_id=self.area_id,
         )
 
     def feed(self, event: CombatEvent, timer_engine=None) -> Optional[PhaseChange]:
         self._note_local_player(event)
         self._update_hp_and_target(event)
-        if event.is_area_entered and event.difficulty:
-            self.difficulty = event.difficulty
-            self.group_size = event.group_size
+        if event.is_area_entered:
+            if event.difficulty:
+                self.difficulty = event.difficulty
+                self.group_size = event.group_size
+            if event.effect_id:
+                self.area_id = str(event.effect_id)
         if event.is_combat_start:
             self._combat_start_event = event
             self._combat_start_at = time.time()
@@ -242,6 +273,7 @@ class BossEncounterState:
                 recently_started_timer_ids=started_ids,
                 changed_counter_ids=self._changed_counter_ids,
                 timer_engine=timer_engine,
+                area_id=self.area_id,
             )
             matched = match_boss(self.definitions, event, recognition_ctx)
             if matched is None or not matched.phases:
