@@ -421,3 +421,25 @@ class TestHealTicksAreNotReapplications:
         assert abs(rows[0]["remaining"] - expected) < 0.01, (
             "three consumed charges must still be reflected after their heals"
         )
+
+
+class TestMeasuredAdditions:
+    """Effects not in BARAS's tables, added from durations measured in the
+    user's own logs."""
+
+    def _defs(self):
+        from dots_hots import DOTS, HOTS
+        return {d.label: d for d in DOTS + HOTS}
+
+    def test_escalating_terror_is_a_ten_second_dot(self):
+        from dots_hots import DOTS
+        d = {x.label: x for x in DOTS}["Escalating Terror"]
+        assert d.duration_seconds == 10.0 and not d.is_affected_by_alacrity
+
+    def test_dark_ward_is_a_twenty_second_absorb_shield_not_scaled_by_alacrity(self):
+        from dots_hots import HOTS
+        d = {x.label: x for x in HOTS}["Dark Ward"]
+        assert d.duration_seconds == 20.0 and not d.is_affected_by_alacrity
+
+    def test_voltage_is_left_out_because_it_would_match_discharging_voltage(self):
+        assert "Voltage" not in self._defs()
