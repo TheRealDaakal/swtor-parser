@@ -200,10 +200,14 @@ class BossEncounterState:
                 if c.track_effect_ids:
                     self._effect_stacks.setdefault(c.id, {}).clear()
             else:
-                if c.increment_on and c.increment_on.matches(ctx):
-                    self.counters[c.id] = self.counters.get(c.id, c.initial_value) + 1
-                if c.decrement_on and c.decrement_on.matches(ctx):
-                    self.counters[c.id] = self.counters.get(c.id, c.initial_value) - 1
+                # Effect-stack-backed counters use the live stack snapshot as
+                # their source of truth. Applying generic increment/decrement
+                # triggers as well would inflate a stack count on unrelated casts.
+                if not c.track_effect_ids:
+                    if c.increment_on and c.increment_on.matches(ctx):
+                        self.counters[c.id] = self.counters.get(c.id, c.initial_value) + 1
+                    if c.decrement_on and c.decrement_on.matches(ctx):
+                        self.counters[c.id] = self.counters.get(c.id, c.initial_value) - 1
                 if c.track_effect_ids and ctx.event.effect_id in c.track_effect_ids:
                     target = ctx.event.target or ctx.event.source or "__unknown__"
                     stacks = self._effect_stacks.setdefault(c.id, {})
