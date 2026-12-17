@@ -175,6 +175,14 @@ class CombatEvent:
     is_discipline_changed: bool = False
     advanced_class: Optional[str] = None   # e.g. "Sniper", "Vanguard"
     discipline: Optional[str] = None        # e.g. "Engineering", "Plasmatech"
+    # Patch 8.0+ DisciplineChanged lines end with a per-player number in
+    # parens, e.g. "(343)". It varies by player (raiders cluster ~340-352,
+    # undergeared/levelling characters sit far lower) and rises when someone
+    # upgrades gear mid-session, which matches the "item rating" other
+    # parsers report. SWTOR doesn't document it, so it's kept as a plain
+    # number and labelled accordingly. None on pre-8.0 logs, which have no
+    # such value.
+    item_rating: Optional[int] = None
     amount: float = 0.0
     line_number: Optional[int] = None
     # HP snapshot, if a parenthetical group looked like "current/max" -- used

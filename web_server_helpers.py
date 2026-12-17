@@ -49,6 +49,7 @@ def build_live_snapshot(tracker, timer_engine, boss_state, taunt_tracker, status
             "effective_hps": p.effective_hps(duration) if p else 0.0,
             "advanced_class": p.advanced_class if p else None,
             "discipline": p.discipline if p else None,
+            "item_rating": p.item_rating if p else None,
         })
 
     all_timers = timer_engine.snapshot()
@@ -96,10 +97,12 @@ def build_live_snapshot(tracker, timer_engine, boss_state, taunt_tracker, status
     }
 
 
-def _player_row(name, dps, hps, taken, mitigated, deaths, advanced_class=None, discipline=None):
+def _player_row(name, dps, hps, taken, mitigated, deaths, advanced_class=None, discipline=None,
+                item_rating=None):
     return {"name": name, "dps": dps, "hps": hps, "taken": taken,
             "mitigated": mitigated, "deaths": deaths,
-            "advanced_class": advanced_class, "discipline": discipline}
+            "advanced_class": advanced_class, "discipline": discipline,
+            "item_rating": item_rating}
 
 
 def build_history_list(tracker) -> list:
@@ -216,7 +219,8 @@ def build_history_detail(tracker, idx: int):
     for row in encounter.snapshot():
         p = encounter.players.get(row[0])
         players.append(_player_row(*row, advanced_class=p.advanced_class if p else None,
-                                   discipline=p.discipline if p else None))
+                                   discipline=p.discipline if p else None,
+                                   item_rating=p.item_rating if p else None))
     return {
         "pull": idx + 1,
         "label": encounter.label,

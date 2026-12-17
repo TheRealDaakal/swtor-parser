@@ -549,6 +549,32 @@ class TestDisciplineTracking:
         p = enc.players["Dps"]
         assert p.discipline == "Marksmanship"
 
+    def _rated_line(self, t, source, rating=None):
+        tail = f" ({rating})" if rating is not None else ""
+        return log_line(
+            f"{int(t // 3600):02d}:{int(t % 3600 // 60):02d}:{t % 60:06.3f}",
+            source, effect_type="DisciplineChanged",
+            effect_name="Sniper {1}/Engineering {2}",
+        ) + tail
+
+    def test_item_rating_is_recorded_and_the_latest_value_wins(self, sim_clock):
+        enc = Encounter()
+        sim_clock(0.0)
+        enc.apply(parse_line(self._rated_line(0.0, "@Dps#1", 343), line_number=1))
+        enc.apply(parse_line(self._rated_line(1.0, "@Dps#1", 345), line_number=2))
+        assert enc.players["Dps"].item_rating == 345   # upgraded gear mid-session
+
+    def test_a_later_broadcast_without_a_rating_keeps_the_last_known_one(self, sim_clock):
+        enc = Encounter()
+        sim_clock(0.0)
+        enc.apply(parse_line(self._rated_line(0.0, "@Dps#1", 343), line_number=1))
+        enc.apply(parse_line(self._rated_line(1.0, "@Dps#1"), line_number=2))
+        assert enc.players["Dps"].item_rating == 343
+
+    def test_item_rating_round_trips_and_old_rows_default_to_none(self):
+        assert PlayerStats.from_dict(PlayerStats(name="A", item_rating=343).to_dict()).item_rating == 343
+        assert PlayerStats.from_dict({"name": "Dps"}).item_rating is None
+
     def test_round_trips_through_to_dict_and_from_dict(self):
         p = PlayerStats(name="Dps", advanced_class="Sniper", discipline="Engineering")
         restored = PlayerStats.from_dict(p.to_dict())
