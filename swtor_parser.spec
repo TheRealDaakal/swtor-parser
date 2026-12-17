@@ -12,8 +12,8 @@ a = Analysis(
     binaries=[],
     # The three non-.py runtime data locations the app actually reads from
     # (confirmed via grep of Path(__file__).parent-style references):
-    # web_ui/ (the pywebview UI), analysis/static/ (shared CSS/JS with the
-    # corpus browser), boss_definitions_bundled/ (68 boss encounter JSONs).
+    # web_ui/ (the pywebview UI), analysis/static/ (app.css is shared with the
+    # main UI; the rest is the legacy standalone corpus browser), boss_definitions_bundled/ (every bundled boss encounter JSON).
     datas=[
         ('web_ui', 'web_ui'),
         ('analysis/static', 'analysis/static'),
