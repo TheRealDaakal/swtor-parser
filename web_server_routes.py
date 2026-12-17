@@ -481,6 +481,12 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                 overlay_manager.set_lock(bool(body.get("locked", False)))
                 return self._json({"ok": True})
 
+            if u.path == "/api/overlays/lock_hotkey":
+                error = overlay_manager.set_lock_hotkey(body.get("combo"))
+                if error:
+                    return self._json({"error": error}, 400)
+                return self._json({"ok": True, "lock_hotkey": overlay_manager.overlay_state()["lock_hotkey"]})
+
             if u.path == "/api/overlays/clear":
                 overlay_manager.clear_all()
                 return self._json({"ok": True})

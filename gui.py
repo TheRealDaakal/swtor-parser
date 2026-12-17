@@ -113,6 +113,17 @@ class OverlayManager:
         import overlay as ov
         self._overlay_state = {key: False for key, _label, _group in ov.AVAILABLE_OVERLAYS}
         self._locked = False
+        from hotkeys import GlobalHotkey
+        self._lock_hotkey = GlobalHotkey(self.toggle_lock)
+        self._lock_hotkey_combo = None
+        self._lock_hotkey_error = None
+        saved_combo = storage.load_hotkey_settings()["lock"]
+        if saved_combo:
+            # Remember it even if registration fails (another app took the
+            # combo since last run) so the UI can show what's configured and
+            # why it isn't active, instead of silently forgetting it.
+            self._lock_hotkey_combo = saved_combo
+            self._lock_hotkey_error = self._lock_hotkey.configure(saved_combo)
 
         self.root = tk.Tk()
         self.root.withdraw()  # no visible window -- just hosts the bar Toplevels
@@ -135,6 +146,10 @@ class OverlayManager:
                 for key, label, group in ov.AVAILABLE_OVERLAYS
             ],
             "locked": self._locked,
+            "lock_hotkey": {
+                "combo": getattr(self, "_lock_hotkey_combo", None),
+                "error": getattr(self, "_lock_hotkey_error", None),
+            },
         }
 
     def toggle_overlay(self, key: str) -> None:
@@ -146,6 +161,27 @@ class OverlayManager:
     def set_lock(self, locked: bool) -> None:
         self._locked = bool(locked)
         self._commands.put(("lock", None))
+
+    def toggle_lock(self) -> None:
+        """What the global lock hotkey calls -- on its own listener thread,
+        so like set_lock it only flips a bool and queues the Tk work."""
+        self.set_lock(not self._locked)
+
+    def set_lock_hotkey(self, combo):
+        """Registers (or, for None/'', clears) the global lock hotkey and
+        remembers it. Returns an error message, or None on success."""
+        from hotkeys import normalize_combo
+        combo = (combo or "").strip() or None
+        try:
+            combo = normalize_combo(combo) if combo else None
+        except ValueError as exc:
+            return str(exc)
+        error = self._lock_hotkey.configure(combo)
+        if error:
+            return error
+        self._lock_hotkey_combo, self._lock_hotkey_error = combo, None
+        storage.save_hotkey_settings({"lock": combo})
+        return None
 
     def clear_all(self) -> None:
         for key in self._overlay_state:

@@ -212,6 +212,30 @@ def save_cleanup_settings(settings: dict) -> None:
     _cleanup_settings_path().write_text(json.dumps(settings, indent=2), encoding="utf-8")
 
 
+def _hotkey_settings_path() -> Path:
+    return data_dir() / "hotkey_settings.json"
+
+
+def load_hotkey_settings() -> dict:
+    """{"lock": "ctrl+alt+l" | None} -- the global hotkey that toggles the
+    overlay lock. None (the default) means no hotkey is registered at all;
+    see hotkeys.py for why it's opt-in."""
+    path = _hotkey_settings_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except (json.JSONDecodeError, OSError):
+        data = {}
+    lock = data.get("lock") if isinstance(data, dict) else None
+    return {"lock": lock if isinstance(lock, str) and lock.strip() else None}
+
+
+def save_hotkey_settings(settings: dict) -> None:
+    lock = settings.get("lock")
+    _hotkey_settings_path().write_text(
+        json.dumps({"lock": lock if isinstance(lock, str) and lock.strip() else None}, indent=2),
+        encoding="utf-8")
+
+
 def _audio_settings_path() -> Path:
     return data_dir() / "audio_settings.json"
 

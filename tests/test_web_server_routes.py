@@ -56,6 +56,7 @@ class _FakeOverlayManager:
     # which nothing here ever drives, so these routes are only checked for
     # correct validation/wiring; full save->apply persistence is covered
     # against a real _Manager stand-in in test_overlay_layout.py).
+    toggle_lock = OverlayManager.toggle_lock
     list_profiles = OverlayManager.list_profiles
     save_profile = OverlayManager.save_profile
     apply_profile = OverlayManager.apply_profile
@@ -65,6 +66,17 @@ class _FakeOverlayManager:
         self._overlay_state = {"dps": False, "hps": False}
         self._locked = False
         self._commands = queue.Queue()
+
+    def set_lock_hotkey(self, combo):
+        # Same validation as the real method; no OS registration here.
+        from hotkeys import normalize_combo
+        combo = (combo or "").strip() or None
+        try:
+            combo = normalize_combo(combo) if combo else None
+        except ValueError as exc:
+            return str(exc)
+        self._lock_hotkey_combo = combo
+        return None
 
 
 @pytest.fixture
@@ -325,6 +337,35 @@ class TestOverlaysRoutes:
         assert status == 200
         _, body = _get(base, "/api/overlays")
         assert all(i["on"] is False for i in body["items"])
+
+
+class TestLockHotkeyRoute:
+    def test_set_normalizes_and_is_reported_back_by_the_overlays_state(self, env):
+        base, *_ = env
+        assert _get(base, "/api/overlays")[1]["lock_hotkey"] == {"combo": None, "error": None}
+        status, body = _post(base, "/api/overlays/lock_hotkey", {"combo": "Alt+Ctrl+L"})
+        assert status == 200 and body["ok"] is True
+        assert body["lock_hotkey"]["combo"] == "ctrl+alt+l"
+        assert _get(base, "/api/overlays")[1]["lock_hotkey"]["combo"] == "ctrl+alt+l"
+
+    def test_a_bad_combo_is_a_400_with_a_message_and_changes_nothing(self, env):
+        base, *_ = env
+        status, body = _post(base, "/api/overlays/lock_hotkey", {"combo": "l"})
+        assert status == 400 and "modifier" in body["error"]
+        assert _get(base, "/api/overlays")[1]["lock_hotkey"]["combo"] is None
+
+    def test_clearing_with_an_empty_combo(self, env):
+        base, *_ = env
+        _post(base, "/api/overlays/lock_hotkey", {"combo": "ctrl+alt+l"})
+        status, body = _post(base, "/api/overlays/lock_hotkey", {"combo": ""})
+        assert status == 200 and body["lock_hotkey"]["combo"] is None
+
+    def test_toggle_lock_flips_the_lock_and_queues_the_tk_work(self):
+        fake = _FakeOverlayManager()
+        fake.toggle_lock()
+        assert fake._locked is True and fake._commands.get_nowait() == ("lock", None)
+        fake.toggle_lock()
+        assert fake._locked is False
 
 
 class TestOverlayProfilesRoutes:
