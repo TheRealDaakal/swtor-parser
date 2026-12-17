@@ -1,11 +1,11 @@
 {
-  "id": "last_daughter",
-  "name": "Last Daughter",
+  "id": "kenox_oro",
+  "name": "Kenox Oro",
   "boss_names": [
-    "Last Daughter"
+    "Kenox Oro"
   ],
   "boss_npc_ids": [
-    "4946380690817024"
+    "4922389003501568"
   ],
   "phases": [
     {

@@ -468,9 +468,13 @@ parser for SWTOR written in Rust, used under its MIT license
 (Copyright (c) 2025 The BARAS Authors). That data was taken in August 2026
 from the then-current MIT-licensed version. BARAS relicensed its newer
 releases in December 2026 (GPL-3.0 for code, CC BY-SA 4.0 for encounter and
-effect definitions), and nothing from those newer releases is included here:
-this project does not copy BARAS code or post-relicense definitions, and new
-features are written from scratch against our own logs. This project is not
+effect definitions), and nothing BARAS-authored from those newer releases is
+included here: this project does not copy BARAS code or post-relicense
+definitions, and new features are written from scratch against our own logs.
+The one thing taken from the newer data is the Children of Nul roster -- boss
+names and NPC ids, which are SWTOR game identifiers that BARAS's notice
+excludes from its licenses. It is recognition only (no timers or mechanics),
+and none of those ids has been seen in a local log yet. This project is not
 affiliated with or endorsed by BARAS; any translation errors here are this
 project's own.
 

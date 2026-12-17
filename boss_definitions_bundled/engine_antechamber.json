@@ -1,11 +1,13 @@
 {
-  "id": "force_beast",
-  "name": "Force Beast",
+  "id": "engine_antechamber",
+  "name": "Engine Antechamber",
   "boss_names": [
-    "Force Beast"
+    "Dark Acolyte",
+    "Light Acolyte"
   ],
   "boss_npc_ids": [
-    "4932512241418240"
+    "4946333446176768",
+    "4946329151209472"
   ],
   "phases": [
     {
