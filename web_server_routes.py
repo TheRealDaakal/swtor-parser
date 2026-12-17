@@ -23,6 +23,48 @@ from web_server_helpers import (
 STATIC_DIR = Path(__file__).resolve().parent / "web_ui"
 SHARED_CSS = Path(__file__).resolve().parent / "analysis" / "static" / "app.css"
 
+# How many other pulls of the same boss get laid over this one. Each is a
+# re-read of that pull's slice of its log, so this bounds the cost.
+BURNDOWN_MAX_OTHERS = 14
+
+
+def _burndown_overlay(tracker, idx: int) -> dict:
+    """This pull's boss-HP curve plus the curves of other history pulls of
+    the SAME boss entity, for pull-over-pull comparison. Candidates are
+    narrowed by label first (imported pulls are labelled with their boss)
+    so we don't re-read unrelated trash pulls."""
+    from analysis import burndown
+    this = tracker.history[idx]
+    mine = burndown.build_burndown(this.log_path, this.start_line, this.end_line)
+    if not mine["entity"]:
+        return {"entity": None, "pulls": []}
+    pulls = [dict(mine, pull=idx + 1, current=True)]
+    labelled = bool(this.label) and this.label != "Unknown fight"
+    candidates = []
+    for i in range(len(tracker.history) - 1, -1, -1):
+        e = tracker.history[i]
+        if i == idx or not e.log_path or e.start_line is None or e.end_line is None:
+            continue
+        if labelled and e.label != this.label:
+            continue
+        candidates.append(i)
+        if len(candidates) >= BURNDOWN_MAX_OTHERS:
+            break
+    for i in candidates:
+        e = tracker.history[i]
+        try:
+            other = burndown.build_burndown(e.log_path, e.start_line, e.end_line, entity=mine["entity"])
+        except OSError:
+            continue
+        # A real pull of the boss starts near full HP. A series that opens low
+        # is the dead boss's body (or a fight joined late) showing up in a
+        # later pull, which would only add a meaningless stub to the chart.
+        if other["series"] and other["series"][0][1] >= 90:
+            pulls.append(dict(other, pull=i + 1, current=False))
+    pulls.sort(key=lambda p: p["pull"])
+    return {"entity": mine["entity"], "pulls": pulls}
+
+
 def _page_args(qs) -> dict:
     """offset/limit from a query string; junk falls back to the defaults
     (log_view clamps the range itself)."""
@@ -279,7 +321,7 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
             # forensics/timeline views already use, just pointed at a pull
             # from live/imported History instead of the corpus index.
             if (len(parts) == 4 and parts[:2] == ["api", "history"] and parts[2].isdigit()
-                    and parts[3] in ("deaths", "timeline", "summary", "effects", "log")):
+                    and parts[3] in ("deaths", "timeline", "summary", "effects", "log", "burndown")):
                 idx = int(parts[2]) - 1
                 if not (0 <= idx < len(tracker.history)):
                     return self._json({"error": "no such pull"}, 404)
@@ -301,6 +343,8 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                         from analysis import effects
                         return self._json(effects.build_effect_uptime(
                             encounter.log_path, encounter.start_line, encounter.end_line))
+                    elif parts[3] == "burndown":
+                        return self._json(_burndown_overlay(tracker, idx))
                     elif parts[3] == "log":
                         from analysis import log_view
                         qs = parse_qs(u.query)

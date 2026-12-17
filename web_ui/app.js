@@ -274,6 +274,7 @@ async function openPull(pullNum) {
     loadPullTimeline(d.pull, d.duration);
     loadPullDeaths(d.pull, d);
     loadPullEffects(d.pull);
+    renderBurndownInto($('#m-burn-box'), d.pull);
     renderLogInto($('#m-log-box'), params => `/api/history/${d.pull}/log?${params}`);
   }
 }
@@ -340,6 +341,7 @@ function renderPullModal(d) {
         <div id="m-timeline-summary"></div>
       </div>
       <div id="m-deaths-box" style="margin-top:14px"></div>
+      <div id="m-burn-box" style="margin-top:14px"></div>
       <div id="m-effects-box" style="margin-top:14px"></div>
       <div id="m-log-box" style="margin-top:14px"></div>` : ''}`;
   if (d.can_upload) {
@@ -362,6 +364,73 @@ async function loadPullTimeline(pullNum, totalDuration) {
     return;
   }
   timelineChart(box, $('#m-timeline-summary'), tl, totalDuration);
+}
+
+/* Boss HP against time for this pull, laid over every other pull of the
+   same boss in History (the server finds them; see _burndown_overlay).
+   Loads only when opened -- each pull is a re-read of its slice of the log. */
+function renderBurndownInto(box, pullNum) {
+  if (!box) return;
+  box.innerHTML = `<details class="panel">
+    <summary style="cursor:pointer"><h2 style="display:inline">Boss burndown</h2>
+      <span class="sub" style="margin-left:8px;font-weight:400">boss HP over time, this pull vs your other pulls of the same boss</span></summary>
+    <div class="bd-body" style="margin-top:10px"></div></details>`;
+  const det = box.querySelector('details'), body = box.querySelector('.bd-body');
+  let loaded = false;
+  det.addEventListener('toggle', async () => {
+    if (!det.open || loaded) return;
+    loaded = true;
+    body.innerHTML = '<div class="loading">Reading the log…</div>';
+    const res = await api(`/api/history/${pullNum}/burndown`);
+    if (res.error || !res.entity) {
+      body.innerHTML = '<div class="empty">No boss HP data in this pull (no enemy with a boss-sized health pool).</div>';
+      return;
+    }
+    drawBurndown(body, res);
+  });
+}
+
+function drawBurndown(body, res) {
+  const W = 640, H = 250, L = 40, R = 14, T = 10, B = 26;
+  const maxT = Math.max(60, ...res.pulls.map(p => p.end));
+  const X = t => L + (t / maxT) * (W - L - R);
+  const Y = pct => T + ((100 - pct) / 100) * (H - T - B);
+  const clock = t => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`;
+  const path = p => {
+    // Step line: HP holds its value until the next sample, then drops.
+    let d = '', prev = null;
+    for (const [t, pct] of p.series) {
+      d += prev === null ? `M${X(t).toFixed(1)},${Y(pct).toFixed(1)}`
+        : `L${X(t).toFixed(1)},${Y(prev).toFixed(1)}L${X(t).toFixed(1)},${Y(pct).toFixed(1)}`;
+      prev = pct;
+    }
+    return d + `L${X(p.end).toFixed(1)},${Y(prev).toFixed(1)}`;
+  };
+  const grid = [0, 25, 50, 75, 100].map(v => `
+    <line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="currentColor" stroke-opacity=".12"/>
+    <text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="10" fill="currentColor" opacity=".6">${v}%</text>`).join('');
+  const ticks = [];
+  for (let t = 0; t <= maxT; t += maxT > 600 ? 120 : 60) ticks.push(t);
+  const xaxis = ticks.map(t => `<text x="${X(t)}" y="${H - 8}" text-anchor="middle" font-size="10"
+      fill="currentColor" opacity=".6">${clock(t)}</text>`).join('');
+  const others = res.pulls.filter(p => !p.current)
+    .map(p => `<path d="${path(p)}" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="1.5"/>`).join('');
+  const cur = res.pulls.find(p => p.current);
+  const rows = [...res.pulls].sort((a, b) => (a.lowest_pct ?? 101) - (b.lowest_pct ?? 101)).map(p => `
+    <tr ${p.current ? 'style="font-weight:700"' : `class="clickable" onclick="openPull(${p.pull})"`}>
+      <td style="text-align:left">Pull ${p.pull}${p.current ? ' (this pull)' : ''}</td>
+      <td>${clock(p.end)}</td><td>${p.lowest_pct == null ? '—' : p.lowest_pct.toFixed(1) + '%'}</td></tr>`).join('');
+  body.innerHTML = `
+    <div class="sub" style="margin-bottom:6px">${esc(res.entity)}${res.pulls.length < 2
+      ? ' — no other pulls of this boss in your history yet' : ''}</div>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:720px;display:block" role="img"
+      aria-label="Boss health over time for ${res.pulls.length} pull(s)">
+      ${grid}${xaxis}${others}
+      <path d="${path(cur)}" fill="none" stroke="var(--s1)" stroke-width="2.6"/>
+    </svg>
+    <div class="tw" style="margin-top:8px"><table>
+      <thead><tr><th style="text-align:left">Pull</th><th>Length</th><th>Lowest HP</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>`;
 }
 
 /* Searchable raw-event view of one pull. Nothing loads until the panel is
