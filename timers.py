@@ -205,6 +205,11 @@ class ActiveTimer:
     # Speaks the last N whole seconds as a countdown -- see TimerRule's own
     # field for why this is separate from warn_seconds_before. 0 = off.
     countdown_from: int = 0
+    # A timer the user switched off in their preferences. It still RUNS --
+    # 477 bundled timers are chained off other timers' start/expiry, so
+    # removing one would silently break the ones after it -- but it makes no
+    # sound and never appears in snapshot().
+    hidden: bool = False
     # Next number due to be spoken, counting down from countdown_from to 1
     # then done (0). Sits inside a `while remaining <= countdown_next`
     # check in _prune_and_warn rather than a fixed per-second scheduler:
@@ -262,7 +267,7 @@ class TimerEngine:
         repeat_count: int = 0, definition_id: Optional[str] = None, category: str = "custom",
         is_alert: bool = False, dedupe_key: Optional[str] = None, audio_path: Optional[str] = None,
         announce_on_start: bool = True, elapsed_seconds: float = 0.0,
-        boss_id: Optional[str] = None, countdown_from: int = 0,
+        boss_id: Optional[str] = None, countdown_from: int = 0, hidden: bool = False,
     ) -> None:
         """Directly starts a countdown, bypassing keyword matching -- used
         by boss_intelligence.py for the richer (non-keyword) trigger types.
@@ -286,6 +291,9 @@ class TimerEngine:
         announce_on_start=False suppresses the immediate callout and speaks
         the label when the countdown reaches ZERO instead -- see
         ActiveTimer.announce_on_start."""
+        if hidden:
+            # Runs for chaining, but silently.
+            warn_seconds_before, voice_alert, audio_path, countdown_from = 0.0, False, None, 0
         with self._lock:
             if dedupe_key is not None:
                 for t in self.active:
@@ -321,6 +329,7 @@ class TimerEngine:
                     announce_on_start=announce_on_start,
                     boss_id=boss_id,
                     countdown_from=countdown_from,
+                    hidden=hidden,
                 )
             )
             if definition_id:
@@ -579,7 +588,7 @@ class TimerEngine:
             rows = [
                 (t.label, t.remaining(now), t.duration_seconds, t.category, t.is_alert, t.dedupe_key)
                 for t in self.active
-                if category is None or t.category == category
+                if not t.hidden and (category is None or t.category == category)
             ]
         rows.sort(key=lambda r: r[1])
         return rows

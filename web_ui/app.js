@@ -1531,13 +1531,15 @@ async function loadEncounters() {
     <tr>
       <td>${esc(r.name)}</td><td>${esc(r.id)}</td>
       <td>${r.phase_count}</td><td>${r.timer_count}</td>
-      <td>${r.source === 'user' ? 'Custom' : 'Bundled'}</td>
+      <td>${r.source === 'user' ? 'Custom' : 'Bundled'}
+        ${r.bundled_changed ? `<div class="sub" style="color:var(--warning)" title="The bundled version of this fight has been updated since you customised it, so your copy is missing those fixes. Reset to the bundled version to get them -- your per-timer preferences are kept.">Bundled timers updated</div>` : ''}</td>
       <td><label class="fld row" title="Uncheck to silence every callout for this fight">
         <input type="checkbox" ${r.muted ? '' : 'checked'}
                onchange="setEncounterSound('${esc(r.id)}', this.checked)"></label></td>
       <td>
+        <button class="btn-link" onclick="editTimerPrefs('${esc(r.id)}')" title="Switch individual timers off, or change their voice and warning, without copying the whole fight">Timers${r.pref_count ? ` (${r.pref_count})` : ''}</button>
         <button class="btn-link" onclick="editEncounter('${esc(r.id)}')">${r.source === 'user' ? 'Edit' : 'Customize'}</button>
-        ${r.source === 'user' ? `<button class="rule-del" onclick="deleteEncounter('${esc(r.id)}')">delete</button>` : ''}
+        ${r.source === 'user' ? `<button class="rule-del" onclick="deleteEncounter('${esc(r.id)}')">${r.bundled_changed ? 'reset to bundled' : 'delete'}</button>` : ''}
       </td>
     </tr>`).join('');
 }
@@ -1553,11 +1555,71 @@ async function editEncounter(id) {
 window.editEncounter = editEncounter;
 
 async function deleteEncounter(id) {
-  if (!confirm(`Delete your custom "${id}"? (If it customized a bundled fight, the bundled version comes back.)`)) return;
+  if (!confirm(`Delete your custom "${id}"? If it customized a bundled fight, the bundled version comes back. Your per-timer preferences (the "Timers" button) are kept.`)) return;
   await post('/api/encounters/delete', { id });
   loadEncounters();
 }
 window.deleteEncounter = deleteEncounter;
+
+// Per-timer preferences: layered over the fight instead of copying it, so they
+// survive bundled updates. Only changed fields are stored.
+let prefDraft = null;
+async function editTimerPrefs(id) {
+  const data = await api(`/api/encounters/${encodeURIComponent(id)}/prefs`);
+  if (data.error) return;
+  prefDraft = { id, name: data.name, timers: data.timers };
+  renderTimerPrefs();
+  $('#modal').classList.add('open');
+}
+window.editTimerPrefs = editTimerPrefs;
+
+function renderTimerPrefs() {
+  const rows = prefDraft.timers.map((t, i) => {
+    const p = t.pref || {};
+    const on = p.enabled !== false;
+    const voice = p.voice_alert !== undefined ? p.voice_alert : t.voice_alert !== false;
+    const warn = p.warn_seconds_before !== undefined ? p.warn_seconds_before : (t.warn_seconds_before || 0);
+    return `<tr>
+      <td><label class="fld row"><input type="checkbox" data-pref="${i}.enabled" ${on ? 'checked' : ''}></label></td>
+      <td style="text-align:left">${esc(t.label)}${t.key && t.key !== t.label ? ` <span class="sub">${esc(t.key)}</span>` : ''}</td>
+      <td class="dim">${t.duration_seconds ?? ''}s</td>
+      <td><label class="fld row"><input type="checkbox" data-pref="${i}.voice_alert" ${voice ? 'checked' : ''}></label></td>
+      <td><input type="number" min="0" step="0.5" style="width:60px" value="${warn}" data-pref="${i}.warn_seconds_before"></td>
+    </tr>`;
+  }).join('');
+  $('#modal-body').innerHTML = `
+    <h2>Timers for "${esc(prefDraft.name)}"</h2>
+    <p class="sub">Your choices here are kept apart from the fight itself, so they still apply when the
+      bundled timers are updated. A timer you switch off still runs quietly in the background, so
+      anything chained to it keeps working -- you just don't see or hear it.</p>
+    <div class="tw"><table><thead><tr><th>Show</th><th style="text-align:left">Timer</th><th>Length</th><th>Voice</th><th>Warn at (s)</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="5" class="dim">This fight has no timers.</td></tr>'}</tbody></table></div>
+    <div class="filters"><button id="pref-save">Save</button></div>`;
+  $('#modal-body').querySelectorAll('[data-pref]').forEach(el => el.addEventListener('change', () => {
+    const [i, field] = el.dataset.pref.split('.');
+    const t = prefDraft.timers[+i];
+    t.pref = t.pref || {};
+    if (el.type === 'checkbox') t.pref[field] = el.checked;
+    else t.pref[field] = Math.max(0, parseFloat(el.value) || 0);
+  }));
+  $('#pref-save').addEventListener('click', saveTimerPrefs);
+}
+
+async function saveTimerPrefs() {
+  // Send only what differs from the fight's own values, so a pref never
+  // freezes a value that a later bundled update would have improved.
+  const out = {};
+  for (const t of prefDraft.timers) {
+    const p = t.pref || {}, keep = {};
+    if (p.enabled === false) keep.enabled = false;
+    if (p.voice_alert !== undefined && p.voice_alert !== (t.voice_alert !== false)) keep.voice_alert = p.voice_alert;
+    if (p.warn_seconds_before !== undefined && p.warn_seconds_before !== (t.warn_seconds_before || 0)) keep.warn_seconds_before = p.warn_seconds_before;
+    if (Object.keys(keep).length) out[t.key] = keep;
+  }
+  await post(`/api/encounters/${encodeURIComponent(prefDraft.id)}/prefs`, { timers: out });
+  $('#modal').classList.remove('open');
+  loadEncounters();
+}
 
 $('#enc-new').addEventListener('click', () => {
   encDraft = blankEncounter();
