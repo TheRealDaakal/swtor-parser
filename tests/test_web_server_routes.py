@@ -796,6 +796,47 @@ class TestRealLogRoutes:
         assert tank["effects"] == [{"name": "Shield", "applications": 1, "uptime_seconds": 10.0,
                                     "uptime_pct": 50.0, "longest_seconds": 10.0}]
 
+    def test_history_burndown_overlays_other_pulls_of_the_same_boss(self, env, tmp_path):
+        base, tracker, *_ = env
+
+        def hit(ts, hp):
+            return log_line(ts, "@Dps#1", target="Big Boss", ability="Smash {1}",
+                            effect_name="Damage {2}", amount="1000", target_hp=f"{hp}/10000000")
+
+        lines = [hit("00:00:00.000", 10_000_000), hit("00:00:05.000", 6_000_000),     # pull 1
+                 hit("00:01:00.000", 10_000_000), hit("00:01:08.000", 3_000_000),     # pull 2
+                 hit("00:02:00.000", 10_000_000), hit("00:02:04.000", 9_000_000)]     # other boss's pull
+        log = tmp_path / "burn.txt"
+        log.write_text("\n".join(lines) + "\n", encoding="cp1252")
+        a = _add_pull(tracker, label="Big Boss", log_path=str(log), start_line=1, end_line=2)
+        b = _add_pull(tracker, label="Big Boss", log_path=str(log), start_line=3, end_line=4)
+        _add_pull(tracker, label="Different Boss", log_path=str(log), start_line=5, end_line=6)
+        # the dead boss's body turning up at 0% in a later pull is not a pull of it
+        late = tmp_path / "late.txt"
+        late.write_text("\n".join([hit("00:03:00.000", 0), hit("00:03:03.000", 0)]) + "\n",
+                        encoding="cp1252")
+        _add_pull(tracker, label="Big Boss", log_path=str(late), start_line=1, end_line=2)
+
+        status, body = _get(base, "/api/history/2/burndown")
+        assert status == 200 and body["entity"] == "Big Boss"
+        assert [p["pull"] for p in body["pulls"]] == [1, 2]           # other label + dead-boss stub stay out
+        current = next(p for p in body["pulls"] if p["current"])
+        assert current["pull"] == 2 and current["lowest_pct"] == 30.0
+        assert next(p for p in body["pulls"] if not p["current"])["lowest_pct"] == 60.0
+
+    def test_history_burndown_for_a_pull_with_no_boss_is_empty_not_an_error(self, env, tmp_path):
+        base, tracker, *_ = env
+        sample = _write_sample_log(tmp_path)
+        _add_pull(tracker, log_path=str(sample), start_line=1, end_line=7)   # tiny HP pools only
+        status, body = _get(base, "/api/history/1/burndown")
+        assert status == 200 and body == {"entity": None, "pulls": []}
+
+    def test_history_burndown_404s_without_line_range_data(self, env):
+        base, tracker, *_ = env
+        _add_pull(tracker)
+        status, body = _get_status(base, "/api/history/1/burndown")
+        assert status == 404
+
     def test_history_effects_404s_without_line_range_data(self, env):
         base, tracker, *_ = env
         _add_pull(tracker)   # no log_path / line range, like an imported/merged pull
