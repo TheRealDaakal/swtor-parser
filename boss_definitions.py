@@ -635,6 +635,26 @@ class BossDefinition:
     # names under different type ids, so name matching alone would recognize
     # the wrong encounter. This is what BARAS matches on.
     boss_npc_ids: List[str] = field(default_factory=list)
+    # When non-empty, a death only counts toward the kill if the entity's npc
+    # id is in this list. For a boss whose NAME is shared by entities that are
+    # not the final boss. Styrak is the case: "Dread Master Styrak" is also the
+    # name of dozens of 155-227k-HP clones (hundreds of logged deaths) and of a
+    # 0.9M-3.7M mid-fight form (id ...013184) that dies once, about a minute
+    # after the first dragon dies, right before the raid wipes. Counting by
+    # name scored 134 of 154 Styrak "kills" on a clone and 13 of the other 20
+    # on that mid-fight form. Real kills -- two dragon deaths, the final Styrak
+    # at the dragon's own 15.4M / 22.5M HP dying at the very end, nobody dying
+    # afterwards -- are 7. Empty by default: an id list that misses an entity
+    # would otherwise never register a kill, so it is set per definition, once
+    # verified against logs.
+    kill_npc_ids: List[str] = field(default_factory=list)
+
+    def counts_toward_kill(self, name: Optional[str], npc_id: Optional[str]) -> bool:
+        """Whether a death of `name` (with this npc type id) is one of the
+        deaths the kill is waiting on. See kill_names() and kill_npc_ids."""
+        if not name or name not in self.kill_names():
+            return False
+        return not self.kill_npc_ids or str(npc_id) in self.kill_npc_ids
 
     def kill_names(self) -> List[str]:
         """Which entities must ALL die for this encounter to count as killed.
@@ -784,6 +804,7 @@ def _definition_from_dict(data: dict) -> BossDefinition:
         counters=counters,
         encounter_trigger=_load_condition(data.get("encounter_trigger")),
         boss_npc_ids=[str(i) for i in data.get("boss_npc_ids", [])],
+        kill_npc_ids=[str(i) for i in data.get("kill_npc_ids", [])],
     )
 
 

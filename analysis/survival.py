@@ -271,25 +271,28 @@ def _tools(victim: str, at_t: float, death_t: float, casts: Dict[str, Dict[str, 
 
 
 # ---------------------------------------------------------------- per pull
-def _kill_time(events, times, kill_names) -> Optional[float]:
+def _kill_time(events, times, kill_names, kill_npc_ids=None) -> Optional[float]:
     """When the kill completed (seconds into the pull), or None if there are no
     names or any of them never died. That is the LAST death of the last
     required entity to die: Styrak, for one, dies several times in a single
     kill (phase deaths 51 s, 95 s ...), so the first death is not the kill.
     Matched by name, as fight_summary does: a death line always carries the
-    entity's name, and npc ids can't be mapped back to a name."""
+    entity's name, and npc ids can't be mapped back to a name. kill_npc_ids,
+    when given, additionally restricts WHICH entities of that name count (see
+    BossDefinition.kill_npc_ids: Styrak's name is shared by clones)."""
     if not kill_names:
         return None
     last: Dict[str, float] = {}
     wanted = set(kill_names)
     for ev, t in zip(events, times):
-        if ev.is_death and ev.target in wanted:
+        if ev.is_death and ev.target in wanted and (
+                kill_npc_ids is None or str(ev.target_npc_id) in kill_npc_ids):
             last[ev.target] = t
     return max(last.values()) if len(last) == len(wanted) else None
 
 
 def analyze_survival_events(events, outcome: Optional[str] = None,
-                            kill_names=None) -> dict:
+                            kill_names=None, kill_npc_ids=None) -> dict:
     """Survival report for one pull's events (see module docstring).
 
     kill_names: the entities that must all die for this to be a kill (see
@@ -298,7 +301,7 @@ def analyze_survival_events(events, outcome: Optional[str] = None,
     if not events:
         return _empty(outcome)
     times = _times(events)
-    kill_at = _kill_time(events, times, kill_names)
+    kill_at = _kill_time(events, times, kill_names, kill_npc_ids)
 
     roster, deaths, revives = set(), [], defaultdict(list)
     casts: Dict[str, Dict[str, List[float]]] = {}
@@ -457,23 +460,26 @@ def _definitions():
     return load_definitions(BUNDLED_BOSS_DIR)
 
 
-def _recognised_kill_names(events) -> Optional[List[str]]:
-    """The kill requirement of whichever boss these events recognise as, or
-    None if no boss is recognised (trash, unknown content)."""
+def _recognised_kill_names(events):
+    """The kill requirement of whichever boss these events recognise as:
+    (names, npc ids or None), or None if no boss is recognised (trash,
+    unknown content). npc ids is set only for definitions that need it."""
     from boss_intelligence import BossEncounterState
     state = BossEncounterState(_definitions())
     for ev in events:
         state.feed(ev, timer_engine=None)
         if state.active_boss is not None:
-            return list(state.active_boss.kill_names())
+            boss = state.active_boss
+            ids = set(boss.kill_npc_ids) or None
+            return list(boss.kill_names()), ids
     return None
 
 
 def analyze_survival(path: str, start_line: Optional[int], end_line: Optional[int],
-                     outcome: Optional[str] = None, kill_names=None) -> dict:
+                     outcome: Optional[str] = None, kill_names=None, kill_npc_ids=None) -> dict:
     """Survival report for one encounter in a log file. On a kill, what the
     kill required is looked up from the recognised boss unless given."""
     events = load_encounter_events(path, start_line, end_line)
     if kill_names is None and outcome == "kill":
-        kill_names = _recognised_kill_names(events)
-    return analyze_survival_events(events, outcome, kill_names)
+        kill_names, kill_npc_ids = _recognised_kill_names(events) or (None, None)
+    return analyze_survival_events(events, outcome, kill_names, kill_npc_ids)

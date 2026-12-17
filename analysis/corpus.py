@@ -39,7 +39,7 @@ from log_merger import LogClock
 from log_parser import parse_line
 from stats import Encounter, MIN_ENCOUNTER_SECONDS, NEW_PULL_MIN_GAP_SECONDS
 
-CACHE_VERSION = 9  # bump to invalidate every cached entry after a parser change
+CACHE_VERSION = 11  # bump to invalidate every cached entry after a parser change
 MIN_FILE_BYTES = 50_000         # skip near-empty logs (login blips)
 
 # NEW_PULL_MIN_GAP_SECONDS / MIN_ENCOUNTER_SECONDS now live in stats.py --
@@ -184,7 +184,8 @@ def replay_pulls(path: str, definitions) -> List[dict]:
                 # replay already walks every event -- see
                 # BossDefinition.kill_names() for why it isn't boss_names.
                 still_alive = set(boss_state.active_boss.kill_names())
-            if still_alive and event.is_death and event.target:
+            if (still_alive and event.is_death and event.target
+                    and boss_state.active_boss.counts_toward_kill(event.target, event.target_npc_id)):
                 still_alive.discard(event.target)
             if change is not None and change.phase_name not in phases:
                 phases.append(change.phase_name)
