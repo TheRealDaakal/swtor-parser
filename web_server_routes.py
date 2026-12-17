@@ -407,7 +407,7 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                     {"index": i, "keyword": r.keyword, "label": r.label,
                      "duration": r.duration_seconds, "warn": r.warn_seconds_before,
                      "voice": r.voice_alert, "audio_path": r.audio_path,
-                     "countdown_from": r.countdown_from}
+                     "countdown_from": r.countdown_from, "alert_at_stacks": r.alert_at_stacks}
                     for i, r in enumerate(custom)
                 ])
 
@@ -498,9 +498,16 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
             if u.path == "/api/timer_rules":
                 from timers import TimerRule
                 try:
+                    alert_at_stacks = max(0, int(body.get("alert_at_stacks") or 0))
+                except (TypeError, ValueError):
+                    alert_at_stacks = 0
+                try:
                     duration = float(body.get("duration"))
                 except (TypeError, ValueError):
-                    return self._json({"error": "invalid duration"}, 400)
+                    # A stack alert starts no countdown, so it needs no duration.
+                    if alert_at_stacks <= 0:
+                        return self._json({"error": "invalid duration"}, 400)
+                    duration = 0.0
                 keyword = (body.get("keyword") or "").strip()
                 if not keyword:
                     return self._json({"error": "keyword required"}, 400)
@@ -518,6 +525,7 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                     keyword=keyword, label=label, duration_seconds=duration,
                     voice_alert=bool(body.get("voice", True)), warn_seconds_before=warn,
                     audio_path=audio_path, countdown_from=countdown_from,
+                    alert_at_stacks=alert_at_stacks,
                 )
                 timer_engine.add_rule(rule)
                 self._save_custom_rules()

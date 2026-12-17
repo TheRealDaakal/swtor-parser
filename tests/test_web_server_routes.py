@@ -268,6 +268,21 @@ class TestTimerRules:
         rule = next(r for r in timer_engine.rules if r.category == "custom")
         assert rule.countdown_from == 5
 
+    def test_a_stack_alert_needs_no_duration_and_round_trips(self, env):
+        base, _tracker, timer_engine, *_ = env
+        status, body = _post(base, "/api/timer_rules",
+                             {"keyword": "Supercharge", "alert_at_stacks": 5})   # no duration at all
+        assert status == 200
+        status, body = _get(base, "/api/timer_rules")
+        assert body[0]["alert_at_stacks"] == 5
+        rule = next(r for r in timer_engine.rules if r.category == "custom")
+        assert rule.alert_at_stacks == 5 and rule.duration_seconds == 0.0
+
+    def test_a_plain_rule_without_a_duration_is_still_rejected(self, env):
+        base, *_ = env
+        status, body = _post(base, "/api/timer_rules", {"keyword": "Slam"})
+        assert status == 400 and "duration" in body["error"]
+
     def test_countdown_from_defaults_to_zero_and_rejects_garbage_quietly(self, env):
         base, *_ = env
         status, body = _post(base, "/api/timer_rules",

@@ -46,6 +46,18 @@ def test_countdown_from_round_trips_through_save_and_load(monkeypatch, tmp_path)
     assert reloaded[1].countdown_from == 0
 
 
+def test_alert_at_stacks_round_trips_through_save_and_load(monkeypatch, tmp_path):
+    _isolate_appdata(monkeypatch, tmp_path)
+    rules = [
+        TimerRule(keyword="Supercharge", label="Supercharge", duration_seconds=0.0, alert_at_stacks=5),
+        TimerRule(keyword="Taunt", label="Taunt", duration_seconds=5.0),
+    ]
+    storage.save_timer_rules(rules)
+    reloaded = storage.load_timer_rules()
+    assert reloaded[0].alert_at_stacks == 5
+    assert reloaded[1].alert_at_stacks == 0
+
+
 def test_cleanup_settings_default_to_disabled(monkeypatch, tmp_path):
     _isolate_appdata(monkeypatch, tmp_path)
     settings = storage.load_cleanup_settings()

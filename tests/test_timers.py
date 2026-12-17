@@ -616,3 +616,92 @@ class TestVoiceCountdown:
         engine.feed(ev)
         assert engine.active[0].countdown_from == 3
         assert engine.active[0].countdown_next == 3
+
+
+
+class TestStackAlert:
+    """alert_at_stacks: announce once when an effect on YOU reaches N
+    charges -- an audible cue instead of watching a small buff icon."""
+
+    def _spoken(self, monkeypatch):
+        import timers as timers_mod
+        seen = []
+        monkeypatch.setattr(timers_mod.audio, "speak",
+                            lambda text, category=None, layer=None, boss_id=None: seen.append(text))
+        return seen
+
+    def _charges(self, t, target, n, effect="Supercharge", kind="ModifyCharges"):
+        return parse_line(
+            log_line(f"00:00:{t:06.3f}", target, target=target, ability=f"{effect} {{1}}",
+                     effect_type=kind, effect_name=f"{effect} {{2}}",
+                     amount=f"{n} charges {{3}}"), line_number=1)
+
+    def _removed(self, t, target, effect="Supercharge"):
+        return parse_line(
+            log_line(f"00:00:{t:06.3f}", target, target=target, ability=f"{effect} {{1}}",
+                     effect_type="RemoveEffect", effect_name=f"{effect} {{2}}"), line_number=1)
+
+    def _engine(self, threshold=5):
+        engine = TimerEngine()
+        engine.add_rule(TimerRule(keyword="Supercharge", label="Supercharge", duration_seconds=0.0,
+                                  alert_at_stacks=threshold))
+        return engine
+
+    def test_fires_once_when_the_threshold_is_reached(self, monkeypatch, sim_clock):
+        seen = self._spoken(monkeypatch)
+        engine, sim_clock_t = self._engine(5), sim_clock
+        sim_clock_t(0.0)
+        for i, n in enumerate((1, 2, 3, 4)):
+            engine.feed(self._charges(i, "Me", n, kind="ApplyEffect" if n == 1 else "ModifyCharges"),
+                        local_player_name="Me")
+        assert seen == []
+        engine.feed(self._charges(5, "Me", 5), local_player_name="Me")
+        assert seen == ["Supercharge x5"]
+        engine.feed(self._charges(6, "Me", 6), local_player_name="Me")   # still at/above: no repeat
+        assert seen == ["Supercharge x5"]
+
+    def test_rearms_after_the_stacks_drop_or_the_effect_ends(self, monkeypatch, sim_clock):
+        seen = self._spoken(monkeypatch)
+        engine = self._engine(5)
+        sim_clock(0.0)
+        engine.feed(self._charges(1, "Me", 5), local_player_name="Me")
+        engine.feed(self._charges(2, "Me", 2), local_player_name="Me")   # dropped below
+        engine.feed(self._charges(3, "Me", 5), local_player_name="Me")   # reached again
+        engine.feed(self._removed(4, "Me"), local_player_name="Me")
+        engine.feed(self._charges(5, "Me", 5), local_player_name="Me")   # new application
+        assert seen == ["Supercharge x5"] * 3
+
+    def test_only_your_own_stacks_count(self, monkeypatch, sim_clock):
+        seen = self._spoken(monkeypatch)
+        engine = self._engine(5)
+        sim_clock(0.0)
+        engine.feed(self._charges(1, "Teammate", 9), local_player_name="Me")
+        assert seen == []
+
+    def test_a_stack_alert_starts_no_countdown_and_ignores_other_effects(self, monkeypatch, sim_clock):
+        self._spoken(monkeypatch)
+        engine = self._engine(3)
+        sim_clock(0.0)
+        engine.feed(self._charges(1, "Me", 9, effect="Something Else"), local_player_name="Me")
+        assert engine.active == []
+        engine.feed(self._charges(2, "Me", 3), local_player_name="Me")
+        # only the brief on-screen alert -- never a long countdown row
+        assert [t.label for t in engine.active] == ["Supercharge x3"]
+        assert engine.active[0].duration_seconds == 4.0 and engine.active[0].is_alert
+
+    def test_voice_off_is_silent_but_still_shows_the_alert(self, monkeypatch, sim_clock):
+        seen = self._spoken(monkeypatch)
+        engine = TimerEngine()
+        engine.add_rule(TimerRule(keyword="Supercharge", label="Supercharge", duration_seconds=0.0,
+                                  voice_alert=False, alert_at_stacks=2))
+        sim_clock(0.0)
+        engine.feed(self._charges(1, "Me", 2), local_player_name="Me")
+        assert seen == [] and len(engine.active) == 1
+
+    def test_ordinary_rules_are_unaffected(self, monkeypatch, sim_clock):
+        seen = self._spoken(monkeypatch)
+        engine = TimerEngine()
+        engine.add_rule(TimerRule(keyword="Slam", label="Slam", duration_seconds=10.0))
+        sim_clock(0.0)
+        engine.feed(parse_line(log_line("00:00:00.000", "Boss", effect_name="Slam {1}"), line_number=1))
+        assert [t.label for t in engine.active] == ["Slam"]

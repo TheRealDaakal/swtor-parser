@@ -857,6 +857,7 @@ async function loadTimerRules() {
     <tr>
       <td>${esc(r.keyword)}</td><td>${esc(r.label)}</td><td>${r.duration}</td>
       <td>${r.warn || '-'}</td><td>${r.countdown_from ? `last ${r.countdown_from}s` : '-'}</td>
+      <td>${r.alert_at_stacks ? `alert at ${r.alert_at_stacks}` : '-'}</td>
       <td>${r.voice ? 'on' : 'off'}</td>
       <td>${r.audio_path ? esc(basename(r.audio_path)) : '-'}</td>
       <td><button class="rule-del" onclick="deleteRule(${r.index})">remove</button></td>
@@ -888,16 +889,19 @@ $('#t-audio-clear').addEventListener('click', () => {
 
 $('#t-add').addEventListener('click', async () => {
   const keyword = $('#t-keyword').value.trim();
-  const duration = parseFloat($('#t-duration').value);
+  const stacks = parseInt($('#t-stacks').value, 10) || 0;
+  // A stack alert counts nothing down, so it needs no seconds.
+  const duration = stacks > 0 ? (parseFloat($('#t-duration').value) || 0) : parseFloat($('#t-duration').value);
   if (!keyword || Number.isNaN(duration)) return;
   await post('/api/timer_rules', {
     keyword, label: $('#t-label').value.trim(), duration,
     warn: parseFloat($('#t-warn').value) || 0, voice: $('#t-voice').checked,
     countdown_from: parseInt($('#t-countdown').value, 10) || 0,
+    alert_at_stacks: stacks,
     audio_path: pendingAudioPath,
   });
   $('#t-keyword').value = ''; $('#t-label').value = '';
-  $('#t-duration').value = ''; $('#t-warn').value = ''; $('#t-countdown').value = '';
+  $('#t-duration').value = ''; $('#t-warn').value = ''; $('#t-countdown').value = ''; $('#t-stacks').value = '';
   pendingAudioPath = null;
   $('#t-audio-name').textContent = 'None (TTS)';
   $('#t-audio-clear').style.display = 'none';
