@@ -46,6 +46,25 @@ _PLAYER_METRICS = {
 }
 
 
+def pin_local_player(rows, local_name, max_rows):
+    """Keeps the viewer's own row on screen. A meter only has room for its
+    top few rows, so in a big raid you can be ranked 12th and never see
+    yourself -- the one number you actually opened the overlay for. When
+    `local_name` is ranked past what fits, the last visible row is replaced
+    with theirs, tagged with their true rank ("#12 Name"). `rows` is the
+    full ranked list (best first); each row is a tuple whose first item is
+    the name. Totals must be computed from the full list BEFORE calling
+    this, since it truncates."""
+    if not local_name or len(rows) <= max_rows:
+        return rows
+    for i, row in enumerate(rows):
+        if row[0] == local_name:
+            if i < max_rows:
+                return rows
+            return list(rows[:max(max_rows - 1, 0)]) + [(f"#{i + 1} {row[0]}",) + tuple(row[1:])]
+    return rows
+
+
 def player_metric_rows(kind: str, enc, duration: float):
     """(name, value) rows for one of _PLAYER_METRICS, highest first, with
     players who have nothing to show dropped -- same shape the other bar
@@ -384,12 +403,13 @@ class OverlayManager:
         # it's not useful clutter on a DPS meter when there's nothing to
         # report anyway.
         boss = self.boss_state.status_text() if self.boss_state and self.boss_state.active_boss else None
+        me = self.boss_state.local_player_name if self.boss_state else None
         for o in self.bar_overlays:
             kind = getattr(o, "kind", None)
             if kind == "taken":
                 data = sorted(((r[0], r[3]) for r in rows), key=lambda r: -r[1])
                 data = [r for r in data if r[1] > 0]
-                o.render(data, total=sum(r[1] for r in data))
+                o.render(pin_local_player(data, me, o.max_rows), total=sum(r[1] for r in data))
             elif kind == "dps":
                 # Attaches each player's crit_pct() as a 3rd tuple element --
                 # see BarOverlay.render's optional crit_pct display.
@@ -399,7 +419,7 @@ class OverlayManager:
                     key=lambda r: -r[1],
                 )
                 data = [r for r in data if r[1] > 0]
-                o.render(data, total=sum(r[1] for r in data), subtitle=boss)
+                o.render(pin_local_player(data, me, o.max_rows), total=sum(r[1] for r in data), subtitle=boss)
             elif kind == "hps":
                 entities = enc.players
                 data = sorted(
@@ -407,7 +427,7 @@ class OverlayManager:
                     key=lambda r: -r[1],
                 )
                 data = [r for r in data if r[1] > 0]
-                o.render(data, total=sum(r[1] for r in data))
+                o.render(pin_local_player(data, me, o.max_rows), total=sum(r[1] for r in data))
             elif kind == "effective_hps":
                 # Reads PlayerStats directly since the compact snapshot()
                 # tuple only carries raw healing_done, not overheal.
@@ -417,7 +437,7 @@ class OverlayManager:
                     key=lambda r: -r[1],
                 )
                 data = [r for r in data if r[1] > 0]
-                o.render(data, total=sum(r[1] for r in data))
+                o.render(pin_local_player(data, me, o.max_rows), total=sum(r[1] for r in data))
             elif kind == "boss_dps":
                 active = self.boss_state.active_boss if self.boss_state else None
                 boss_names = active.boss_names if active else []
@@ -427,9 +447,9 @@ class OverlayManager:
                     key=lambda r: -r[1],
                 )
                 data = [r for r in data if r[1] > 0]
-                o.render(data, total=sum(r[1] for r in data), subtitle=boss)
+                o.render(pin_local_player(data, me, o.max_rows), total=sum(r[1] for r in data), subtitle=boss)
             elif kind in _PLAYER_METRICS:
-                o.render(player_metric_rows(kind, enc, duration))
+                o.render(pin_local_player(player_metric_rows(kind, enc, duration), me, o.max_rows))
             elif kind == "absorbed":
                 # Raw absorbed magnitude, not the percentage -- bars only
                 # make sense as a comparable quantity across players, and
@@ -440,7 +460,7 @@ class OverlayManager:
                 data = sorted(((p.name, p.damage_absorbed) for p in entities),
                               key=lambda r: -r[1])
                 data = [r for r in data if r[1] > 0]
-                o.render(data, total=sum(r[1] for r in data))
+                o.render(pin_local_player(data, me, o.max_rows), total=sum(r[1] for r in data))
             elif kind in ("hots", "hots_grid"):
                 o.render(self.hot_tracker.expiring(within_seconds=o.within_seconds))
             elif kind == "boss_hp":
