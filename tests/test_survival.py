@@ -246,7 +246,8 @@ class TestTools:
         assert "Invincible" not in avail                  # 180s cooldown, only ~120s ago
         assert "Energy Shield" not in avail                # cast inside the window, 120s cooldown
         assert "Energy Shield" in tools["used_in_lookback"]
-        assert tools["ownership"] == "seen_cast_this_pull"
+        assert all(e["ownership"]["basis"] == "seen_cast" for e in tools["available_at_last_window"])
+        assert tools["class"] is None and tools["tracked"] is None      # no profile: nothing else claimed
 
     def test_a_tool_never_seen_cast_is_not_claimed(self):
         tools = only_death(run(attrition_lines()))["tools"]
@@ -416,8 +417,8 @@ class TestPlumbing:
         try:
             log = tmp_path / "combat_test.txt"
             log.write_text(chr(10).join(TestPostKill().lines()) + chr(10), encoding="utf-8")
-            r = s.analyze_survival(str(log), None, None, "kill")
-            wipe = s.analyze_survival(str(log), None, None, "wipe")
+            r = s.analyze_survival(str(log), None, None, "kill", loadouts=None)
+            wipe = s.analyze_survival(str(log), None, None, "wipe", loadouts=None)
         finally:
             s._recognised_kill_names = orig
         assert r["kill_at"] == 60.0 and len(calls) == 1      # looked up for the kill only
@@ -426,7 +427,7 @@ class TestPlumbing:
     def test_reads_an_encounter_from_a_log_file(self, tmp_path):
         log = tmp_path / "combat_test.txt"
         log.write_text("\n".join(burst_lines()) + "\n", encoding="utf-8")
-        r = analyze_survival(str(log), None, None, "wipe")
+        r = analyze_survival(str(log), None, None, "wipe", loadouts=None)
         assert r["deaths"][0]["class"] == "burst"
 
     def test_output_is_json_serialisable(self):

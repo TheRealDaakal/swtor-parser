@@ -7,6 +7,7 @@ dataset rather than one session at a time.
   events.py        -- the one place a pull's events are read and parsed
   corpus.py        -- indexes every log file (cached, incremental)
   forensics.py     -- reconstructs what actually killed someone
+  loadouts.py      -- which defensives a player has, and the evidence for each
   survival.py      -- could it have been prevented? last realistic window; which deaths decided the pull
   timeline.py      -- time-bucketed damage/healing + phase offsets
   fight_summary.py -- boss, outcome, phases seen, deaths
