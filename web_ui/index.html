@@ -464,6 +464,16 @@
         </div>
       </div>
       <p id="p-status" class="sub"></p>
+      <div class="stack" style="margin-top:12px">
+        <div>
+          <button id="p-bulk-pick">Upload Several Logs...</button>
+          <button id="p-bulk-cancel" style="display:none">Cancel</button>
+          <p class="sub">Pick many saved logs and they go up one at a time, with a pause between each and a
+            slower retry if Parsely is busy -- so a whole season won't hammer a free service. You can leave
+            this page; it keeps going.</p>
+        </div>
+        <div id="p-bulk-box"></div>
+      </div>
       <p class="sub">To upload just one pull instead of a whole file, use History -> double-click
         a pull -> Upload This Pull.</p>
     </div>

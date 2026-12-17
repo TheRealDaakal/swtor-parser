@@ -25,9 +25,11 @@ pretending to be BARAS or any other client.
 
 import gzip
 import re
-from dataclasses import dataclass
+import threading
+import time
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Callable, List, Optional
 
 import requests
 
@@ -47,6 +49,10 @@ class ParselyUploadResult:
     success: bool
     link: Optional[str] = None
     error: Optional[str] = None
+    # True when trying again later could work: a network failure/timeout, or
+    # Parsely answering 429 (slow down) or 5xx. A rejected file (bad format,
+    # "NOT OK") is not retryable -- the same bytes will be refused again.
+    retryable: bool = False
 
 
 def _gzip_bytes(raw: bytes) -> bytes:
@@ -171,7 +177,11 @@ def _send(compressed: bytes, filename: str, form: dict) -> ParselyUploadResult:
             timeout=REQUEST_TIMEOUT,
         )
     except requests.RequestException as exc:
-        return ParselyUploadResult(success=False, error=f"Upload failed: {exc}")
+        return ParselyUploadResult(success=False, error=f"Upload failed: {exc}", retryable=True)
+    if response.status_code == 429 or response.status_code >= 500:
+        return ParselyUploadResult(
+            success=False, retryable=True,
+            error=f"Parsely is busy or unavailable right now (HTTP {response.status_code})")
     return _parse_response_xml(response.text)
 
 
@@ -217,3 +227,143 @@ def upload_encounter(
     filename = f"{Path(path).name}_lines_{start_line}-{end_line}.txt"
     form = _build_form(visibility, notes, username, password, guild, guild_log, no_guild)
     return _send(compressed, filename, form)
+
+
+# ---------------------------------------------------------------- bulk upload
+
+# Uploading a season of logs in one go is a lot of requests to someone else's
+# free service. Be a good neighbour: one file at a time, a pause between them,
+# and if Parsely says it's struggling, back off further rather than hammer it.
+BULK_DELAY_SECONDS = 3.0        # pause between files
+BULK_MAX_RETRIES = 3            # extra attempts for a retryable failure
+BULK_BACKOFF_SECONDS = 5.0      # first retry wait; x3 each time (5s, 15s, 45s)
+BULK_MAX_FILES = 200
+
+
+def upload_many(
+    paths: List[str],
+    upload_one: Callable[[str], ParselyUploadResult],
+    *,
+    delay_seconds: float = BULK_DELAY_SECONDS,
+    max_retries: int = BULK_MAX_RETRIES,
+    backoff_seconds: float = BULK_BACKOFF_SECONDS,
+    sleep: Callable[[float], None] = time.sleep,
+    on_update: Optional[Callable[[List[dict]], None]] = None,
+    should_cancel: Callable[[], bool] = lambda: False,
+) -> List[dict]:
+    """Uploads `paths` one at a time, politely. Returns one dict per file:
+    {path, name, status, link, error, attempts} where status is "done",
+    "failed", "skipped" (missing/empty) or "cancelled".
+
+    A retryable failure (see ParselyUploadResult.retryable) is retried up to
+    `max_retries` times, waiting backoff_seconds, then x3, x3...; a refused
+    file is not retried. `delay_seconds` separates files. Waits are taken in
+    half-second slices so a cancel takes effect promptly."""
+    items = [{"path": str(p), "name": Path(p).name, "status": "pending", "link": None,
+              "error": None, "attempts": 0} for p in paths]
+
+    def publish():
+        if on_update:
+            on_update(items)
+
+    def nap(seconds: float) -> bool:
+        """Sleeps up to `seconds`; True if cancelled meanwhile."""
+        left = seconds
+        while left > 0:
+            if should_cancel():
+                return True
+            step = min(0.5, left)
+            sleep(step)
+            left -= step
+        return should_cancel()
+
+    publish()
+    for n, item in enumerate(items):
+        if should_cancel():
+            for rest in items[n:]:
+                rest["status"] = "cancelled"
+            break
+        path = Path(item["path"])
+        if not path.exists() or path.stat().st_size == 0:
+            item.update(status="skipped", error="File is empty or missing")
+            publish()
+            continue
+        item["status"] = "uploading"
+        publish()
+        wait = backoff_seconds
+        while True:
+            item["attempts"] += 1
+            result = upload_one(item["path"])
+            if result.success:
+                item.update(status="done", link=result.link, error=None)
+                break
+            item["error"] = result.error or "Unknown error"
+            if not result.retryable or item["attempts"] > max_retries:
+                item["status"] = "failed"
+                break
+            item["status"] = "retrying"
+            publish()
+            if nap(wait):
+                item["status"] = "cancelled"
+                break
+            wait *= 3
+            item["status"] = "uploading"
+        publish()
+        if item["status"] == "cancelled":
+            for rest in items[n + 1:]:
+                rest["status"] = "cancelled"
+            break
+        if n < len(items) - 1 and nap(delay_seconds):
+            for rest in items[n + 1:]:
+                rest["status"] = "cancelled"
+            break
+    publish()
+    return items
+
+
+class BulkUploadState:
+    """The one bulk upload running (or last run), shared by the web routes.
+    One at a time: two would double the load on Parsely for no benefit."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._items: List[dict] = []
+        self._running = False
+        self._cancel = threading.Event()
+
+    def start(self, paths: List[str], upload_one: Callable[[str], ParselyUploadResult]) -> bool:
+        with self._lock:
+            if self._running:
+                return False
+            self._running = True
+            self._cancel.clear()
+            self._items = [{"path": str(p), "name": Path(p).name, "status": "pending", "link": None,
+                            "error": None, "attempts": 0} for p in paths]
+
+        def run():
+            try:
+                upload_many(paths, upload_one, delay_seconds=BULK_DELAY_SECONDS,
+                            max_retries=BULK_MAX_RETRIES, backoff_seconds=BULK_BACKOFF_SECONDS,
+                            on_update=self._publish, should_cancel=self._cancel.is_set)
+            finally:
+                with self._lock:
+                    self._running = False
+
+        threading.Thread(target=run, daemon=True).start()
+        return True
+
+    def _publish(self, items: List[dict]) -> None:
+        with self._lock:
+            self._items = [dict(i) for i in items]
+
+    def cancel(self) -> None:
+        self._cancel.set()
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            items = [dict(i) for i in self._items]
+            running = self._running
+        count = lambda *s: sum(1 for i in items if i["status"] in s)
+        return {"running": running, "cancelling": running and self._cancel.is_set(),
+                "total": len(items), "done": count("done"), "failed": count("failed", "skipped"),
+                "items": [{k: i[k] for k in ("name", "status", "link", "error", "attempts")} for i in items]}

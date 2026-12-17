@@ -88,7 +88,7 @@ function refreshActiveTab() {
   else if (activeView === 'encounters') loadEncounters();
   else if (activeView === 'overlays') { loadOverlays(); loadOverlayProfiles(); loadCharacterSettings(); }
   else if (activeView === 'import') loadCleanupSettings();
-  else if (activeView === 'parsely') loadParselySettings();
+  else if (activeView === 'parsely') { loadParselySettings(); refreshBulk(); }
   else if (activeView === 'settings') loadAudioSettings();
 }
 
@@ -1295,6 +1295,42 @@ $('#p-upload-file').addEventListener('click', async () => {
   const result = await post('/api/parsely/upload_path', { path, notes });
   $('#p-status').innerHTML = result.success
     ? parselyLinkHtml(result.link) : esc(`Upload failed: ${result.error}`);
+});
+
+// Bulk upload: the server does the work in the background (throttled, with
+// backoff); this just starts it and shows where it's got to.
+let bulkTimer = null;
+const BULK_LABEL = { pending: 'waiting', uploading: 'uploading…', retrying: 'busy, retrying…',
+                     done: 'done', failed: 'failed', skipped: 'skipped', cancelled: 'cancelled' };
+async function refreshBulk() {
+  const s = await api('/api/parsely/bulk');
+  $('#p-bulk-cancel').style.display = s.running ? '' : 'none';
+  $('#p-bulk-pick').disabled = s.running;
+  if (!s.total) { $('#p-bulk-box').innerHTML = ''; return; }
+  const head = s.running ? `Uploading… ${s.done} of ${s.total} done${s.failed ? `, ${s.failed} failed` : ''}`
+                         : `Finished: ${s.done} of ${s.total} uploaded${s.failed ? `, ${s.failed} failed` : ''}`;
+  $('#p-bulk-box').innerHTML = `<div class="sub" style="margin-bottom:6px">${esc(head)}</div>
+    <div class="tw"><table><thead><tr><th style="text-align:left">Log</th><th>Status</th><th>Link / reason</th></tr></thead>
+    <tbody>${s.items.map(i => `<tr><td style="text-align:left">${esc(i.name)}</td>
+      <td>${esc(BULK_LABEL[i.status] || i.status)}${i.attempts > 1 ? ` (try ${i.attempts})` : ''}</td>
+      <td>${i.link ? parselyLinkHtml(i.link) : esc(i.error || '')}</td></tr>`).join('')}</tbody></table></div>`;
+  clearTimeout(bulkTimer);
+  if (s.running) bulkTimer = setTimeout(refreshBulk, 2000);
+}
+$('#p-bulk-pick').addEventListener('click', async () => {
+  const capi = pywebviewApi();
+  if (!capi) { $('#p-status').textContent = 'File picker unavailable.'; return; }
+  const paths = await capi.pick_files();
+  if (!paths || !paths.length) return;
+  if (!confirm(`Upload ${paths.length} log file(s) to Parsely, one at a time?`)) return;
+  const res = await post('/api/parsely/bulk', { paths });
+  if (res.error) { $('#p-status').textContent = res.error; return; }
+  $('#p-status').textContent = '';
+  refreshBulk();
+});
+$('#p-bulk-cancel').addEventListener('click', async () => {
+  await post('/api/parsely/bulk/cancel', {});
+  refreshBulk();
 });
 
 $('#p-upload-current').addEventListener('click', async () => {
