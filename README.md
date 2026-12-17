@@ -431,8 +431,14 @@ Boss/encounter definitions, defensive-cooldown data, DoT/HoT data, and the
 parsely.io upload protocol are translated from
 [BARAS](https://github.com/baras-app/baras) (`baras-app/baras`), a combat
 parser for SWTOR written in Rust, used under its MIT license
-(Copyright (c) 2025 The BARAS Authors). This project is not affiliated with
-or endorsed by BARAS; any translation errors here are this project's own.
+(Copyright (c) 2025 The BARAS Authors). That data was taken in August 2026
+from the then-current MIT-licensed version. BARAS relicensed its newer
+releases in December 2026 (GPL-3.0 for code, CC BY-SA 4.0 for encounter and
+effect definitions), and nothing from those newer releases is included here:
+this project does not copy BARAS code or post-relicense definitions, and new
+features are written from scratch against our own logs. This project is not
+affiliated with or endorsed by BARAS; any translation errors here are this
+project's own.
 
 Additional boss/encounter timer data is translated from
 [ORBS](https://github.com/L34T/ORBS) (`L34T/ORBS`), a fork of
@@ -501,9 +507,11 @@ errors here are this project's own.
   know an id they agree 5,314/5,321 — the 7 exceptions are cosmetic toy
   renames, not combat abilities.
 - This is still a one-time snapshot and will drift as patches rename
-  abilities, whereas BARAS's data is actively maintained. Re-running
-  `tools/translate_baras_toml.py` against a fresh checkout is the intended
-  way to catch up.
+  abilities, whereas BARAS's data is actively maintained. Do NOT catch up by
+  re-running `tools/translate_baras_toml.py` against a current BARAS checkout:
+  BARAS's definitions are now CC BY-SA 4.0 (attribution and share-alike),
+  which this MIT project hasn't adopted. New and fixed definitions should be
+  written and verified against real combat logs instead.
 - Among the 12 older hand-written definitions, a few mechanics are still
   approximated from BARAS's display names rather than confirmed log text.
   Zorn & Toth's "Baradium Heave" keyword is a pattern-match guess;
