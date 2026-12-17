@@ -26,7 +26,7 @@ from log_merger import LogClock
 from analysis.corpus import session_datetime
 from stats import StatsTracker
 from timers import TimerEngine
-from boss_definitions import load_definitions
+from boss_definitions import apply_timer_prefs, load_definitions
 from boss_intelligence import BossEncounterState
 from cooldowns import register_defensive_cooldowns
 from dots_hots import register_dots_hots, HotTracker
@@ -222,6 +222,7 @@ def main():
     tracker = StatsTracker()
     timer_engine = TimerEngine()
     definitions = load_definitions(BUNDLED_BOSS_DIR, USER_BOSS_DIR)
+    apply_timer_prefs(definitions, storage.load_timer_prefs())
     boss_state = BossEncounterState(definitions)
     # Register each boss definition's own LEGACY (keyword-only) timers as
     # TimerRules, scoped so they only arm during that boss's active phase(s).

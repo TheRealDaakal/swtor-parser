@@ -236,6 +236,80 @@ def save_hotkey_settings(settings: dict) -> None:
         encoding="utf-8")
 
 
+def _timer_prefs_path() -> Path:
+    return data_dir() / "timer_prefs.json"
+
+
+def _clean_timer_prefs(data) -> dict:
+    """{encounter_id: {timer_key: {enabled?, voice_alert?, warn_seconds_before?}}},
+    dropping anything malformed and any timer left with no preference."""
+    out: dict = {}
+    if not isinstance(data, dict):
+        return out
+    for enc_id, per_timer in data.items():
+        if not isinstance(enc_id, str) or not isinstance(per_timer, dict):
+            continue
+        timers = {}
+        for key, p in per_timer.items():
+            if not isinstance(key, str) or not isinstance(p, dict):
+                continue
+            clean = {}
+            if isinstance(p.get("enabled"), bool):
+                clean["enabled"] = p["enabled"]
+            if isinstance(p.get("voice_alert"), bool):
+                clean["voice_alert"] = p["voice_alert"]
+            if "warn_seconds_before" in p:
+                try:
+                    clean["warn_seconds_before"] = max(0.0, float(p["warn_seconds_before"]))
+                except (TypeError, ValueError):
+                    pass
+            if clean:
+                timers[key] = clean
+        if timers:
+            out[enc_id] = timers
+    return out
+
+
+def load_timer_prefs() -> dict:
+    """Per-timer preferences layered over bundled boss definitions -- see
+    boss_definitions.apply_timer_prefs for why they're stored apart from the
+    definition files."""
+    path = _timer_prefs_path()
+    try:
+        return _clean_timer_prefs(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else {}
+    except (json.JSONDecodeError, OSError):
+        return {}
+
+
+def save_timer_prefs(prefs: dict) -> dict:
+    clean = _clean_timer_prefs(prefs)
+    _timer_prefs_path().write_text(json.dumps(clean, indent=2), encoding="utf-8")
+    return clean
+
+
+def _bundled_bases_path() -> Path:
+    return data_dir() / "customised_from.json"
+
+
+def load_bundled_bases() -> dict:
+    """{encounter_id: fingerprint of the bundled file the user's customised
+    copy was made from} -- lets the app say "the bundled version has changed
+    since you customised this". Absent for copies made before this existed;
+    those can't be compared, so nothing is claimed about them."""
+    path = _bundled_bases_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except (json.JSONDecodeError, OSError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
+
+
+def save_bundled_bases(bases: dict) -> None:
+    _bundled_bases_path().write_text(json.dumps(bases, indent=2), encoding="utf-8")
+
+
 def _audio_settings_path() -> Path:
     return data_dir() / "audio_settings.json"
 

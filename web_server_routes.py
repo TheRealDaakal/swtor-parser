@@ -77,6 +77,44 @@ def _page_args(qs) -> dict:
     return out
 
 
+def _load_with_prefs(bundled_boss_dir, user_boss_dir):
+    import boss_definitions as bd
+    definitions = bd.load_definitions(bundled_boss_dir, user_boss_dir)
+    bd.apply_timer_prefs(definitions, storage.load_timer_prefs())
+    return definitions
+
+
+def _definition_file(enc_id, directory):
+    """The file in `directory` that defines encounter `enc_id`, or None.
+    Usually {id}.json, but a few bundled fights are filed under a different
+    name than their id (a_e_k.json holds "a&e_k"), which made them 404 in the
+    editor -- so on a miss, look inside the files for the id."""
+    if directory is None or not directory.exists():
+        return None
+    direct = directory / f"{enc_id}.json"
+    if direct.exists():
+        return direct
+    for path in sorted(directory.glob("*.json")):
+        try:
+            if json.loads(path.read_text(encoding="utf-8")).get("id") == enc_id:
+                return path
+        except (json.JSONDecodeError, OSError, AttributeError):
+            continue
+    return None
+
+
+def _bundled_changed(enc_id, user_boss_dir, bundled_boss_dir, bases) -> bool:
+    """True when a customised copy was made from a bundled file that has
+    since changed. False when it can't be known (no recorded base)."""
+    import boss_definitions as bd
+    recorded = bases.get(enc_id)
+    if not recorded or not (user_boss_dir / f"{enc_id}.json").exists():
+        return False
+    bundled = _definition_file(enc_id, bundled_boss_dir)
+    now = bd.definition_fingerprint(bundled) if bundled else None
+    return now is not None and now != recorded
+
+
 def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manager, status,
                   update_holder=None, request_shutdown=None, character_settings=None,
                   bundled_boss_dir=None, user_boss_dir=None):
@@ -448,11 +486,19 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                     return self._json({"error": "encounter editor not configured"}, 501)
                 definitions = boss_state.definitions if boss_state else {}
                 muted = storage.load_audio_settings().get("encounter_muted", {})
+                prefs = storage.load_timer_prefs()
+                bases = storage.load_bundled_bases()
                 return self._json([
                     {
                         "id": d.id, "name": d.name, "boss_names": d.boss_names,
                         "phase_count": len(d.phases), "timer_count": len(d.timers),
                         "source": "user" if (user_boss_dir / f"{d.id}.json").exists() else "bundled",
+                        # Your customised copy was made from an older bundled
+                        # version than the one shipped now, so it's missing
+                        # whatever was fixed since. Only claimed when we
+                        # recorded which version it was made from.
+                        "bundled_changed": _bundled_changed(d.id, user_boss_dir, bundled_boss_dir, bases),
+                        "pref_count": len(prefs.get(d.id, {})),
                         # per-encounter sound toggle lives on this row so it's
                         # where you're already looking at the fight
                         "muted": bool(muted.get(d.id, False)),
@@ -460,16 +506,40 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                     for d in definitions.values()
                 ])
 
+            if len(parts) == 4 and parts[:2] == ["api", "encounters"] and parts[3] == "prefs":
+                if user_boss_dir is None or bundled_boss_dir is None:
+                    return self._json({"error": "encounter editor not configured"}, 501)
+                enc_id = _safe_encounter_id(unquote(parts[2]))
+                if not enc_id:
+                    return self._json({"error": "invalid encounter id"}, 400)
+                path = _definition_file(enc_id, user_boss_dir) or _definition_file(enc_id, bundled_boss_dir)
+                if path is None:
+                    return self._json({"error": "no such encounter"}, 404)
+                try:
+                    raw = json.loads(path.read_text(encoding="utf-8"))
+                except (json.JSONDecodeError, OSError) as exc:
+                    return self._json({"error": str(exc)}, 500)
+                mine = storage.load_timer_prefs().get(enc_id, {})
+                rows = []
+                for t in raw.get("timers", []):
+                    key = t.get("id") or t.get("label")
+                    rows.append({
+                        "key": key, "label": t.get("label", key),
+                        "duration_seconds": t.get("duration_seconds"),
+                        "voice_alert": t.get("voice_alert", True),
+                        "warn_seconds_before": t.get("warn_seconds_before", 0.0),
+                        "pref": mine.get(key, {}),
+                    })
+                return self._json({"id": enc_id, "name": raw.get("name", enc_id), "timers": rows})
+
             if len(parts) == 3 and parts[:2] == ["api", "encounters"]:
                 if user_boss_dir is None or bundled_boss_dir is None:
                     return self._json({"error": "encounter editor not configured"}, 501)
                 enc_id = _safe_encounter_id(unquote(parts[2]))
                 if not enc_id:
                     return self._json({"error": "invalid encounter id"}, 400)
-                user_path = user_boss_dir / f"{enc_id}.json"
-                bundled_path = bundled_boss_dir / f"{enc_id}.json"
-                path = user_path if user_path.exists() else bundled_path
-                if not path.exists():
+                path = _definition_file(enc_id, user_boss_dir) or _definition_file(enc_id, bundled_boss_dir)
+                if path is None:
                     return self._json({"error": "no such encounter"}, 404)
                 try:
                     return self._json(json.loads(path.read_text(encoding="utf-8")))
@@ -811,6 +881,20 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                     "ok": True, "dest_path": str(dest_path), "players_replaced": len(name_map),
                 })
 
+            if len(parts) == 4 and parts[:2] == ["api", "encounters"] and parts[3] == "prefs":
+                if user_boss_dir is None or bundled_boss_dir is None:
+                    return self._json({"error": "encounter editor not configured"}, 501)
+                enc_id = _safe_encounter_id(unquote(parts[2]))
+                if not enc_id:
+                    return self._json({"error": "invalid encounter id"}, 400)
+                import boss_definitions as bd
+                everything = storage.load_timer_prefs()
+                everything[enc_id] = body.get("timers") or {}
+                everything = storage.save_timer_prefs(everything)
+                if boss_state is not None:
+                    boss_state.definitions = _load_with_prefs(bundled_boss_dir, user_boss_dir)
+                return self._json({"ok": True, "pref_count": len(everything.get(enc_id, {}))})
+
             if u.path == "/api/encounters":
                 if user_boss_dir is None or bundled_boss_dir is None:
                     return self._json({"error": "encounter editor not configured"}, 501)
@@ -823,11 +907,20 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                 except (KeyError, TypeError, ValueError) as exc:
                     return self._json({"error": f"invalid encounter definition: {exc}"}, 400)
                 user_boss_dir.mkdir(parents=True, exist_ok=True)
+                already_custom = (user_boss_dir / f"{enc_id}.json").exists()
                 (user_boss_dir / f"{enc_id}.json").write_text(
                     json.dumps(body, indent=2), encoding="utf-8"
                 )
+                # Remember which bundled version this copy came from, the first
+                # time only -- later edits are still based on that version.
+                bundled_file = _definition_file(enc_id, bundled_boss_dir)
+                fp = bd.definition_fingerprint(bundled_file) if bundled_file else None
+                if fp and not already_custom:
+                    bases = storage.load_bundled_bases()
+                    bases[enc_id] = fp
+                    storage.save_bundled_bases(bases)
                 if boss_state is not None:
-                    boss_state.definitions = bd.load_definitions(bundled_boss_dir, user_boss_dir)
+                    boss_state.definitions = _load_with_prefs(bundled_boss_dir, user_boss_dir)
                 return self._json({"ok": True})
 
             if u.path == "/api/encounters/delete":
@@ -838,9 +931,13 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                 if not enc_id or not path.exists():
                     return self._json({"error": "no such user encounter"}, 404)
                 path.unlink()
+                bases = storage.load_bundled_bases()
+                if bases.pop(enc_id, None) is not None:
+                    storage.save_bundled_bases(bases)
+                # Your per-timer preferences are deliberately NOT cleared:
+                # going back to the bundled fight keeps your tweaks.
                 if boss_state is not None:
-                    import boss_definitions as bd
-                    boss_state.definitions = bd.load_definitions(bundled_boss_dir, user_boss_dir)
+                    boss_state.definitions = _load_with_prefs(bundled_boss_dir, user_boss_dir)
                 return self._json({"ok": True})
 
             if u.path == "/api/update/apply":

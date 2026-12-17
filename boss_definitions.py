@@ -471,6 +471,10 @@ class BossTimerDef:
     # "Corrosive Slime: Wunderscone" tells you exactly who to cleanse.
     # Timers scoped to target=local_player don't need this (it's you).
     announce_target: bool = False
+    # Set at load time from the user's timer preferences (never read from or
+    # written to a definition file): the timer still runs so chains off it
+    # keep working, but it's silent and not shown. See apply_timer_prefs.
+    hidden: bool = field(default=False, repr=False, compare=False)
 
     def applies_to_group_size(self, size: Optional[int]) -> bool:
         if not self.group_sizes or size is None:
@@ -689,6 +693,57 @@ def load_definitions(*directories: Path) -> Dict[str, BossDefinition]:
             if definition is not None:
                 result[definition.id] = definition
     return result
+
+
+def timer_key(timer) -> str:
+    """How a timer is addressed in the user's preferences: its id when it has
+    one (stable across label edits), else its label."""
+    return timer.id or timer.label
+
+
+def apply_timer_prefs(definitions: Dict[str, BossDefinition], prefs: dict) -> None:
+    """Layers the user's per-timer preferences over freshly loaded
+    definitions, in place. `prefs` is {encounter_id: {timer_key: {"enabled":
+    bool, "voice_alert": bool, "warn_seconds_before": float}}} -- only the
+    fields the user actually changed.
+
+    These live apart from the definition files on purpose. "Customize" copies
+    a whole bundled fight into a user file that then shadows the bundled one
+    forever, so a user who only wanted one timer quieter stopped receiving
+    every later fix to that fight. A preference survives bundled updates
+    because it names a timer, not a copy of the fight.
+
+    Switching a timer off HIDES it rather than removing it: it keeps running
+    so timers chained off its start/expiry still fire, but it makes no sound
+    and isn't shown."""
+    for enc_id, per_timer in (prefs or {}).items():
+        definition = definitions.get(enc_id)
+        if definition is None or not isinstance(per_timer, dict):
+            continue
+        for t in definition.timers:
+            p = per_timer.get(timer_key(t))
+            if not isinstance(p, dict):
+                continue
+            if p.get("enabled") is False:
+                t.hidden = True
+            if "voice_alert" in p:
+                t.voice_alert = bool(p["voice_alert"])
+            if "warn_seconds_before" in p:
+                try:
+                    t.warn_seconds_before = max(0.0, float(p["warn_seconds_before"]))
+                except (TypeError, ValueError):
+                    pass
+
+
+def definition_fingerprint(path: Path) -> Optional[str]:
+    """A short stable hash of a definition file's content (line endings
+    normalised so a CRLF checkout doesn't read as a change), or None."""
+    import hashlib
+    try:
+        raw = path.read_bytes().replace(b"\r\n", b"\n")
+    except OSError:
+        return None
+    return hashlib.sha1(raw).hexdigest()[:16]
 
 
 def match_boss(

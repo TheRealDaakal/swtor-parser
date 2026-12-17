@@ -23,6 +23,7 @@ from pathlib import Path
 import pytest
 
 import log_watcher
+import storage
 from app_runtime import CharacterSettingsHolder
 from boss_definitions import _definition_from_dict
 from boss_intelligence import BossEncounterState
@@ -1206,3 +1207,103 @@ class TestRemainingCoverageGaps:
         empty_log.write_text("", encoding="cp1252")
         status, body = _post(base, "/api/import/merge", {"paths": [str(empty_log)]})
         assert status == 200 and body["imported"] == 0
+
+
+
+class TestTimerPreferencesRoutes:
+    """Per-timer preferences + the "bundled timers changed" notice."""
+
+    def _bundle(self, tmp_path, timers=None):
+        path = tmp_path / "bundled_bosses" / "tb.json"
+        path.write_text(json.dumps({
+            "id": "tb", "name": "Test Boss", "boss_names": ["Test Boss"],
+            "timers": timers or [
+                {"id": "t1", "label": "Slam", "duration_seconds": 30, "voice_alert": True,
+                 "warn_seconds_before": 5, "keyword": "slam"},
+                {"label": "Smash", "duration_seconds": 12, "keyword": "smash"},
+            ],
+        }), encoding="utf-8")
+        return path
+
+    def test_lists_the_timers_with_the_fights_own_values(self, env, tmp_path):
+        base, *_ = env
+        self._bundle(tmp_path)
+        status, body = _get(base, "/api/encounters/tb/prefs")
+        assert status == 200 and body["name"] == "Test Boss"
+        slam, smash = body["timers"]
+        assert (slam["key"], slam["warn_seconds_before"], slam["pref"]) == ("t1", 5, {})
+        assert smash["key"] == "Smash"          # no id -> keyed by label
+
+    def test_saving_prefs_hides_the_timer_in_the_live_definitions(self, env, tmp_path):
+        base, _t, _te, boss_state, *_ = env
+        self._bundle(tmp_path)
+        status, body = _post(base, "/api/encounters/tb/prefs",
+                             {"timers": {"t1": {"enabled": False}, "Smash": {"voice_alert": False}}})
+        assert status == 200 and body["pref_count"] == 2
+        # the live definitions were reloaded with the prefs applied
+        d = boss_state.definitions["tb"]
+        by_label = {t.label: t for t in d.timers}
+        assert by_label["Slam"].hidden and not by_label["Smash"].hidden
+        assert by_label["Smash"].voice_alert is False
+        # ...and GET reports them so the editor can show them
+        _status, body = _get(base, "/api/encounters/tb/prefs")
+        assert body["timers"][0]["pref"] == {"enabled": False}
+        assert _get(base, "/api/encounters")[1][0]["pref_count"] == 2
+
+    def test_saving_an_empty_set_clears_the_encounters_prefs(self, env, tmp_path):
+        base, *_ = env
+        self._bundle(tmp_path)
+        _post(base, "/api/encounters/tb/prefs", {"timers": {"t1": {"enabled": False}}})
+        status, body = _post(base, "/api/encounters/tb/prefs", {"timers": {}})
+        assert status == 200 and body["pref_count"] == 0
+        assert storage.load_timer_prefs() == {}
+
+    def test_bad_encounter_id_is_rejected(self, env):
+        base, *_ = env
+        status, _body = _post(base, "/api/encounters/..%2Fx/prefs", {"timers": {}})
+        assert status in (400, 404)
+
+    def test_customising_records_the_bundled_version_and_flags_a_later_change(self, env, tmp_path):
+        base, _t, _te, boss_state, _c, user_dir = env
+        bundled = self._bundle(tmp_path)
+        _status, copy = _get(base, "/api/encounters/tb")
+        assert _post(base, "/api/encounters", copy)[0] == 200          # "Customize"
+        row = _get(base, "/api/encounters")[1][0]
+        assert row["source"] == "user" and row["bundled_changed"] is False
+
+        # a new app version ships a fixed bundled fight
+        self._bundle(tmp_path, timers=[{"id": "t1", "label": "Slam", "duration_seconds": 35, "keyword": "slam"}])
+        assert _get(base, "/api/encounters")[1][0]["bundled_changed"] is True
+
+    def test_an_unrecorded_customisation_is_never_claimed_to_be_out_of_date(self, env, tmp_path):
+        base, _t, _te, _bs, _c, user_dir = env
+        self._bundle(tmp_path)
+        user_dir.mkdir(parents=True, exist_ok=True)
+        (user_dir / "tb.json").write_text(json.dumps(
+            {"id": "tb", "name": "Mine", "boss_names": ["Test Boss"]}), encoding="utf-8")   # made by an older version
+        row = _get(base, "/api/encounters")[1][0]
+        assert row["source"] == "user" and row["bundled_changed"] is False
+
+    def test_resetting_to_bundled_keeps_your_preferences(self, env, tmp_path):
+        base, _t, _te, boss_state, *_ = env
+        self._bundle(tmp_path)
+        _post(base, "/api/encounters", _get(base, "/api/encounters/tb")[1])
+        _post(base, "/api/encounters/tb/prefs", {"timers": {"t1": {"enabled": False}}})
+        assert _post(base, "/api/encounters/delete", {"id": "tb"})[0] == 200
+        row = _get(base, "/api/encounters")[1][0]
+        assert row["source"] == "bundled" and row["bundled_changed"] is False and row["pref_count"] == 1
+        assert {t.label: t.hidden for t in boss_state.definitions["tb"].timers}["Slam"] is True
+        assert storage.load_bundled_bases() == {}
+
+    def test_a_bundled_fight_filed_under_a_different_name_than_its_id_still_opens(self, env, tmp_path):
+        """a_e_k.json holds the fight "a&e_k": the editor 404'd it, so five
+        real bundled fights could not be opened, customised or given timer
+        preferences."""
+        base, *_ = env
+        (tmp_path / "bundled_bosses" / "a_e_k.json").write_text(json.dumps({
+            "id": "a&e_k", "name": "A & E", "boss_names": ["A"],
+            "timers": [{"id": "x", "label": "X", "duration_seconds": 5, "keyword": "x"}]}), encoding="utf-8")
+        quoted = urllib.parse.quote("a&e_k", safe="")
+        assert _get_status(base, f"/api/encounters/{quoted}")[1]["name"] == "A & E"
+        status, body = _get_status(base, f"/api/encounters/{quoted}/prefs")
+        assert status == 200 and body["timers"][0]["key"] == "x"
