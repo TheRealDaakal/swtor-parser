@@ -112,7 +112,8 @@ KIND_COLOURS = {"dps": DAMAGE_BAR, "hps": HEAL_BAR, "taken": TAKEN_BAR,
                 # of "timers"/"cooldowns"/"dots" fell back to the same red
                 # DAMAGE_BAR stripe, on top of already sharing the same
                 # "Timers" header text (see KIND_TITLES).
-                "timers": "#3170b8", "cooldowns": "#d9a53a", "dots": "#3aa876"}
+                "timers": "#3170b8", "cooldowns": "#d9a53a", "dots": "#3aa876",
+                "burst_dps": "#e8895f", "apm": "#5fb3c9", "interrupted": "#c97ab8"}
 KIND_TITLES = {
     # "hps" is raw healing power output, overheal included -- see
     # PlayerStats.healing_done. Used to be mislabeled "Effective Healing"
@@ -132,6 +133,10 @@ KIND_TITLES = {
     "timers": "Timers",
     "cooldowns": "Cooldowns",
     "dots": "DoT Tracker",
+    "burst_dps": "Burst DPS (10s)",
+    "apm": "APM",
+    "threat": "Threat (logged)",
+    "interrupted": "Times Interrupted",
 }
 
 # Which frames can be toggled, grouped the way BARAS groups them. Each entry
@@ -145,6 +150,10 @@ AVAILABLE_OVERLAYS = [
     ("effective_hps", "Healing (Effective)",        "Metrics"),
     ("taken",         "Damage Taken",                "Metrics"),
     ("absorbed",      "Shield Absorbed",             "Metrics"),
+    ("burst_dps",     "Burst DPS (best 10s window)", "Metrics"),
+    ("apm",           "APM (actions per minute)",    "Metrics"),
+    ("threat",        "Threat (from log)",           "Metrics"),
+    ("interrupted",   "Times Interrupted",           "Metrics"),
     ("timers",        "Timers",                      "Encounter"),
     ("alerts",        "Mechanic Alerts (Stack/Move/Spread)", "Encounter"),
     ("cooldowns",     "Cooldowns",                    "Effects"),
