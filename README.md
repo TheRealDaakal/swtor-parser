@@ -147,6 +147,40 @@ happened in this pull?" very well, and their data model is per-session. Over
 28 distinct bosses spanning two months — and surfaced three parser bugs that
 per-session testing had missed.
 
+## What the app does (beyond the basics)
+
+All of this was built from the idea of the feature and checked against real
+logs; none of it is copied from another parser.
+
+**Live and overlays**
+- Floating frames for damage, healing, threat, burst DPS, APM, interrupts,
+  boss HP (follows the body you target in multi-boss fights), timers, alerts,
+  cooldowns, DoTs/HoTs and a net resource-flow tracker. Your own row stays
+  pinned on screen however far down the ranking you are.
+- Per-frame opacity, a global hotkey to lock/unlock the frames from inside the
+  game, per-character layouts, named profiles, and profiles that switch
+  automatically when you zone into a matching instance.
+- The Live tab can show TPS, APM and interrupts as extra columns, with a
+  group-total row.
+
+**Timers and alerts**
+- Custom timer rules with spoken countdowns, warnings, your own `.wav` files,
+  and an **alert at N stacks** option (e.g. Supercharge at 5) for anyone who'd
+  rather hear it than watch a small icon.
+- Bundled boss timers can be tuned per timer (switch one off, change its voice
+  or warning) **without copying the fight**, so you keep getting bundled
+  updates. Customised fights show a notice when the bundled version has
+  changed since you copied it.
+
+**After the raid**
+- Pull detail and Deep Dive: death forensics (including fall damage), buff and
+  debuff uptime with each player's **DPS with vs without** an effect, a boss
+  **burndown** chart (boss HP over time, pull over pull), and a searchable
+  raw combat-log view.
+- Parsely upload of a whole log, a single pull, or **many logs at once** —
+  one at a time, with a pause between files and slower retries when Parsely is
+  busy.
+
 ## How it works
 
 - `log_watcher.py` finds the newest log file in the folder and tails it,
