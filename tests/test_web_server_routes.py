@@ -50,6 +50,7 @@ class _FakeOverlayManager:
     toggle_overlay = OverlayManager.toggle_overlay
     set_lock = OverlayManager.set_lock
     clear_all = OverlayManager.clear_all
+    set_overlay_opacity = OverlayManager.set_overlay_opacity
     # list_profiles/delete_profile are pure storage reads/writes in the real
     # class too; save_profile/apply_profile just validate and enqueue (the
     # part that actually touches Tk -- reading window geometry, tearing
@@ -66,6 +67,7 @@ class _FakeOverlayManager:
     def __init__(self):
         self._overlay_state = {"dps": False, "hps": False}
         self._locked = False
+        self._opacity = {}
         self._commands = queue.Queue()
 
     def set_lock_hotkey(self, combo):
@@ -1307,3 +1309,19 @@ class TestTimerPreferencesRoutes:
         assert _get_status(base, f"/api/encounters/{quoted}")[1]["name"] == "A & E"
         status, body = _get_status(base, f"/api/encounters/{quoted}/prefs")
         assert status == 200 and body["timers"][0]["key"] == "x"
+
+
+class TestOverlayOpacityRoute:
+    def test_sets_opacity_and_reports_it_in_the_overlay_state(self, env):
+        base, *_ = env
+        status, body = _post(base, "/api/overlays/opacity", {"key": "dps", "opacity": 0.4})
+        assert status == 200 and body == {"ok": True}
+        items = {i["key"]: i for i in _get(base, "/api/overlays")[1]["items"]}
+        assert items["dps"]["opacity"] == 0.4
+        assert items["hps"]["opacity"] is None      # never set: the shared default applies
+
+    def test_rejects_non_numbers_and_unknown_frames(self, env):
+        base, *_ = env
+        assert _post(base, "/api/overlays/opacity", {"key": "dps", "opacity": "lots"})[0] == 400
+        assert _post(base, "/api/overlays/opacity", {"key": "dps"})[0] == 400
+        assert _post(base, "/api/overlays/opacity", {"key": "ghost", "opacity": 0.5})[0] == 400

@@ -209,3 +209,71 @@ class TestOverlayProfiles:
         assert on_disk["frames"]["hps"] == {"x": 55, "y": 66, "width": 300, "height": 200}
         assert on_disk["notes"] == "profile notes"
         assert on_disk["hot_grid_slots"] == ["Kolto Probe"]
+
+
+class TestOverlayOpacity:
+    """Per-frame window opacity: clamped, saved with the frame's layout, and
+    kept when the frame is closed."""
+
+    def test_overlay_clamps_and_ignores_garbage(self):
+        from overlays.bar_overlay import BarOverlay, MIN_OPACITY
+
+        class Win:
+            def __init__(self): self.alpha = None
+            def attributes(self, name, value): self.alpha = value
+
+        class Frame:
+            transparent = True
+            opacity = None
+            def __init__(self): self.win = Win()
+            set_opacity = BarOverlay.set_opacity
+
+        f = Frame()
+        f.set_opacity(0.7)
+        assert (f.opacity, f.win.alpha) == (0.7, 0.7)
+        f.set_opacity(0.0)                    # can't fade a frame out of existence
+        assert f.opacity == MIN_OPACITY
+        f.set_opacity(5)
+        assert f.opacity == 1.0
+        for junk in ("x", None, float("nan")):
+            f.set_opacity(junk)
+        assert f.opacity == 1.0               # unchanged by garbage
+
+    def test_opacity_is_saved_with_the_frame_and_survives_closing_it(self, monkeypatch, tmp_path):
+        _isolate(monkeypatch, tmp_path)
+        m = _Manager()
+        f = _FakeFrame("dps", 10, 20)
+        f.opacity = 0.4
+        m.bar_overlays = [f]
+        m._persist_overlay_layout()
+        assert storage.load_overlay_layout(None)["frames"]["dps"]["opacity"] == 0.4
+        m.bar_overlays = []                   # closed
+        m._persist_overlay_layout()
+        assert storage.load_overlay_layout(None)["frames"]["dps"]["opacity"] == 0.4
+
+    def test_a_frame_never_given_an_opacity_saves_none(self, monkeypatch, tmp_path):
+        _isolate(monkeypatch, tmp_path)
+        m = _Manager()
+        m.bar_overlays = [_FakeFrame("dps", 10, 20)]
+        m._persist_overlay_layout()
+        assert "opacity" not in storage.load_overlay_layout(None)["frames"]["dps"]
+
+    def test_manager_validates_queues_and_reports_it(self):
+        class M:
+            def __init__(self):
+                import queue
+                self._overlay_state = {"dps": True}
+                self._opacity = {}
+                self._commands = queue.Queue()
+            set_overlay_opacity = OverlayManager.set_overlay_opacity
+
+        m = M()
+        assert m.set_overlay_opacity("dps", 0.6) is True
+        assert m._commands.get_nowait() == ("opacity", ("dps", 0.6))
+        assert m._opacity == {"dps": 0.6}
+        assert m.set_overlay_opacity("dps", 0.01) is True
+        assert m._opacity["dps"] == 0.25
+        assert m.set_overlay_opacity("nope", 0.5) is False
+        assert m.set_overlay_opacity("dps", "bright") is False
+        assert m.set_overlay_opacity("dps", float("nan")) is False
+        assert m._commands.qsize() == 1       # only the clamped one after the first was drained
