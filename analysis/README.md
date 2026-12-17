@@ -28,6 +28,7 @@ not be exposed to a network.
 |---|---|
 | `corpus.py` | Indexes every log file. Cached by (size, mtime), so rescans only re-parse changed files — 123s cold, 0.12s warm. |
 | `forensics.py` | Reconstructs what actually killed someone: incoming damage by ability, HP trajectory, defensive availability. |
+| `survival.py` | Survival analysis: was a death preventable, what was the last realistic window to act, and which deaths actually decided the pull (vs. the raid falling over afterwards). Estimates with confidence grades, never a verdict -- see its module docstring for the method and its limits. Analysis only; no UI yet. |
 | `webapp.py` | Stdlib-only local server + JSON API. No Flask, no CDN, works fully offline. |
 | `static/` | Dark-themed frontend. Charts are hand-rolled SVG for the same reason — zero dependencies. |
 
