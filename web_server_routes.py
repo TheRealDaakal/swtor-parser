@@ -150,6 +150,8 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
     # One per server, so the index is loaded once and shared across
     # requests rather than re-read from disk on every poll.
     corpus_state = CorpusState()
+    from parsely_upload import BulkUploadState
+    bulk_upload = BulkUploadState()
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -489,6 +491,9 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
             if u.path == "/api/overlay_profiles/auto":
                 return self._json(storage.load_auto_profile_rules())
 
+            if u.path == "/api/parsely/bulk":
+                return self._json(bulk_upload.snapshot())
+
             if u.path == "/api/parsely_settings":
                 settings = dict(storage.load_parsely_settings())
                 settings.pop("password", None)  # never echo the stored password back
@@ -785,6 +790,36 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                 settings["last_archived_count"] = len(archived)
                 storage.save_cleanup_settings(settings)
                 return self._json({"ok": True, "archived_count": len(archived)})
+
+            if u.path == "/api/parsely/bulk":
+                from parsely_upload import BULK_MAX_FILES, upload_file
+                raw = body.get("paths")
+                if not isinstance(raw, list) or not raw:
+                    return self._json({"error": "no files selected"}, 400)
+                if len(raw) > BULK_MAX_FILES:
+                    return self._json({"error": f"pick at most {BULK_MAX_FILES} files at a time"}, 400)
+                paths = []
+                for p in raw:
+                    pp = Path(str(p))
+                    # Combat logs only: this takes paths from the request, and
+                    # shouldn't be a way to send arbitrary files off the machine.
+                    if pp.suffix.lower() != ".txt":
+                        return self._json({"error": f"{pp.name} is not a .txt combat log"}, 400)
+                    paths.append(str(pp))
+                settings = storage.load_parsely_settings()
+                notes = body.get("notes") or None
+                upload_one = lambda path: upload_file(
+                    path, visibility=settings["visibility"], notes=notes,
+                    username=settings["username"] or None, password=settings["password"] or None,
+                    guild=settings["guild"] or None, guild_log=settings["guild_log"],
+                )
+                if not bulk_upload.start(paths, upload_one):
+                    return self._json({"error": "a bulk upload is already running"}, 409)
+                return self._json({"started": True, "total": len(paths)})
+
+            if u.path == "/api/parsely/bulk/cancel":
+                bulk_upload.cancel()
+                return self._json({"ok": True})
 
             if u.path == "/api/parsely/upload_path":
                 from parsely_upload import upload_file
