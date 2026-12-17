@@ -84,7 +84,7 @@ class EvalContext:
                  fired_counter_reaches: Optional[set] = None,
                  recently_started_timer_ids: Optional[List[str]] = None,
                  changed_counter_ids: Optional[set] = None,
-                 timer_engine=None):
+                 timer_engine=None, area_id: Optional[str] = None):
         self.event = event
         self.boss_names = boss_names
         self.local_player_name = local_player_name
@@ -123,6 +123,7 @@ class EvalContext:
         # left on a *currently running* timer rather than reasoning purely
         # from the event stream.
         self.timer_engine = timer_engine
+        self.area_id = str(area_id) if area_id is not None else None
 
 
 _OPERATORS = {
@@ -159,6 +160,10 @@ class Condition:
     # REPLACE_WITH_REAL_ABILITY_NAME_<id> placeholder that could never fire.
     # Matching the id directly makes those work without needing a name.
     ability_ids: List[str] = field(default_factory=list)
+    effect_ids: List[str] = field(default_factory=list)
+    source_any: bool = False
+    target_npc_ids: List[str] = field(default_factory=list)
+    mitigation: List[str] = field(default_factory=list)
 
     def matches(self, ctx: EvalContext, commit: bool = True) -> bool:
         """commit=False performs a read-only check: it evaluates whether
@@ -175,6 +180,8 @@ class Condition:
         if self.target == LOCAL_PLAYER:
             if ctx.local_player_name is None or event.target != ctx.local_player_name:
                 return False
+        if self.target_npc_ids and event.target_npc_id not in self.target_npc_ids:
+            return False
 
         if self.type == "combat_start":
             return event.is_combat_start
@@ -219,7 +226,7 @@ class Condition:
             # Watchdog Protocol, 155 for 12 casts of Seed of Echoes).
             if not event.is_ability_activate:
                 return False
-            sel = self.selector or ctx.boss_names
+            sel = self.selector or ([] if self.source_any else ctx.boss_names)
             if sel and event.source not in sel:
                 return False
             if self.ability_ids:
@@ -234,6 +241,8 @@ class Condition:
                 return False
             if self.selector and event.source not in self.selector:
                 return False
+            if self.effect_ids:
+                return event.effect_id in self.effect_ids
             return (self.keyword or "").lower() in (event.effect_name or "").lower()
 
         if self.type == "effect_removed":
@@ -241,7 +250,27 @@ class Condition:
                 return False
             if self.selector and event.source not in self.selector:
                 return False
+            if self.effect_ids:
+                return event.effect_id in self.effect_ids
             return (self.keyword or "").lower() in (event.effect_name or "").lower()
+
+        if self.type == "damage_taken":
+            if not event.is_damage:
+                return False
+            if self.ability_ids and event.ability_id not in self.ability_ids:
+                return False
+            if self.keyword and self.keyword.lower() not in (event.ability or "").lower():
+                return False
+            if not self.source_any:
+                sel = self.selector or ctx.boss_names
+                if sel and event.source not in sel:
+                    return False
+            if self.mitigation:
+                if not set(self.mitigation).intersection(event.mitigation_flags):
+                    return False
+            elif event.mitigation_flags:
+                return False
+            return True
 
         if self.type == "npc_appears":
             for name in (event.source, event.target):
@@ -379,6 +408,10 @@ def _load_condition(data: Optional[dict]) -> Optional[Condition]:
         # str() so a JSON file that writes these as numbers rather than
         # strings still compares equal to the parsed event's string id.
         ability_ids=[str(i) for i in data.get("ability_ids", [])],
+        effect_ids=[str(i) for i in data.get("effect_ids", [])],
+        source_any=bool(data.get("source_any", False)),
+        target_npc_ids=[str(i) for i in data.get("target_npc_ids", [])],
+        mitigation=[str(i).lower() for i in data.get("mitigation", [])],
     )
 
 
@@ -417,6 +450,9 @@ class BossCounter:
     decrement_on: Optional[Condition] = None
     reset_on: Optional[Condition] = None
     initial_value: float = 0
+    track_effect_ids: List[str] = field(default_factory=list)
+    track_effect_aggregation: str = "max"
+    track_effect_target: str = "any"
 
 
 @dataclass
@@ -519,6 +555,7 @@ class BossDefinition:
     # names under different type ids, so name matching alone would recognize
     # the wrong encounter. This is what BARAS matches on.
     boss_npc_ids: List[str] = field(default_factory=list)
+    area_id: Optional[str] = None
 
     def kill_names(self) -> List[str]:
         """Which entities must ALL die for this encounter to count as killed.
@@ -553,6 +590,12 @@ class BossDefinition:
         return scoped or list(self.boss_names)
 
     def matches_event(self, event: CombatEvent, ctx: Optional[EvalContext] = None) -> bool:
+        # Area-scoped definitions disambiguate NPC type IDs reused by different
+        # encounters. If the current area is known and differs, reject this
+        # definition before considering its otherwise-colliding NPC IDs.
+        if self.area_id and ctx is not None and ctx.area_id is not None:
+            if str(self.area_id) != str(ctx.area_id):
+                return False
         if self.boss_npc_ids:
             # Definition knows its real ids -- trust ONLY those. Falling back
             # to the name here would re-introduce exactly the cross-encounter
@@ -624,6 +667,9 @@ def _definition_from_dict(data: dict) -> BossDefinition:
             decrement_on=_load_condition(c.get("decrement_on")),
             reset_on=_load_condition(c.get("reset_on")),
             initial_value=c.get("initial_value", 0),
+            track_effect_ids=[str(i) for i in c.get("track_effect_ids", [])],
+            track_effect_aggregation=c.get("track_effect_aggregation", "max"),
+            track_effect_target=c.get("track_effect_target", "any"),
         )
         for c in data.get("counters", [])
     ]
@@ -666,6 +712,7 @@ def _definition_from_dict(data: dict) -> BossDefinition:
         counters=counters,
         encounter_trigger=_load_condition(data.get("encounter_trigger")),
         boss_npc_ids=[str(i) for i in data.get("boss_npc_ids", [])],
+        area_id=str(data["area_id"]) if data.get("area_id") is not None else None,
     )
 
 
@@ -749,7 +796,14 @@ def definition_fingerprint(path: Path) -> Optional[str]:
 def match_boss(
     definitions: Dict[str, BossDefinition], event: CombatEvent, ctx: Optional[EvalContext] = None
 ) -> Optional[BossDefinition]:
-    for definition in definitions.values():
+    # Prefer an exact area-scoped match over a legacy unscoped definition.
+    # This is essential where the game reuses an NPC type ID in a new operation.
+    candidates = sorted(
+        definitions.values(),
+        key=lambda d: bool(d.area_id and ctx is not None and ctx.area_id == str(d.area_id)),
+        reverse=True,
+    )
+    for definition in candidates:
         if definition.matches_event(event, ctx):
             return definition
     return None
