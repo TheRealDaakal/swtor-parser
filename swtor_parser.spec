@@ -56,3 +56,24 @@ coll = COLLECT(
     upx_exclude=[],
     name='DPS-Dynamic-Parse-System',
 )
+
+# Legal notices, placed at the TOP of the app folder (not inside PyInstaller's
+# _internal/ with the data files) so a user who opens the install directory
+# can find them. This is the one place both distribution routes share --
+# build.ps1's zip, the CI release zip and installer.iss all package this
+# folder -- so adding them here covers all three.
+#   LICENSE                       this project (MIT)
+#   NOTICE-CHILDREN-OF-NUL.md     attribution for the two CC BY-SA 4.0 boss files
+#   licenses/CC-BY-SA-4.0.txt     the license text that notice points to
+import os as _os
+import shutil as _shutil
+
+_app_dir = _os.path.join(DISTPATH, 'DPS-Dynamic-Parse-System')
+for _src, _dest in (
+    ('LICENSE', 'LICENSE'),
+    ('NOTICE-CHILDREN-OF-NUL.md', 'NOTICE-CHILDREN-OF-NUL.md'),
+    (_os.path.join('licenses', 'CC-BY-SA-4.0.txt'), _os.path.join('licenses', 'CC-BY-SA-4.0.txt')),
+):
+    _target = _os.path.join(_app_dir, _dest)
+    _os.makedirs(_os.path.dirname(_target), exist_ok=True)
+    _shutil.copyfile(_os.path.join(SPECPATH, _src), _target)
