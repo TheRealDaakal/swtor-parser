@@ -23,6 +23,18 @@ from web_server_helpers import (
 STATIC_DIR = Path(__file__).resolve().parent / "web_ui"
 SHARED_CSS = Path(__file__).resolve().parent / "analysis" / "static" / "app.css"
 
+def _page_args(qs) -> dict:
+    """offset/limit from a query string; junk falls back to the defaults
+    (log_view clamps the range itself)."""
+    out = {}
+    for key in ("offset", "limit"):
+        try:
+            out[key] = int(qs.get(key, [""])[0])
+        except (ValueError, IndexError):
+            pass
+    return out
+
+
 def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manager, status,
                   update_holder=None, request_shutdown=None, character_settings=None,
                   bundled_boss_dir=None, user_boss_dir=None):
@@ -187,7 +199,7 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
             # caller-supplied name onto a directory is how you get path
             # traversal.
             if u.path in ("/api/corpus/deaths", "/api/corpus/timeline", "/api/corpus/summary",
-                          "/api/corpus/effects"):
+                          "/api/corpus/effects", "/api/corpus/log"):
                 qs = parse_qs(u.query)
                 fname = (qs.get("file", [""])[0]).strip()
                 try:
@@ -215,6 +227,11 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                     if u.path == "/api/corpus/effects":
                         from analysis import effects
                         return self._json(effects.build_effect_uptime(path, start_line, end_line))
+                    if u.path == "/api/corpus/log":
+                        from analysis import log_view
+                        return self._json(log_view.build_log_page(
+                            path, start_line, end_line, q=qs.get("q", [""])[0],
+                            kind=qs.get("kind", [""])[0], **_page_args(qs)))
                     from analysis import fight_summary
                     defs = boss_state.definitions if boss_state else None
                     return self._json(fight_summary.build_fight_summary(
@@ -262,7 +279,7 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
             # forensics/timeline views already use, just pointed at a pull
             # from live/imported History instead of the corpus index.
             if (len(parts) == 4 and parts[:2] == ["api", "history"] and parts[2].isdigit()
-                    and parts[3] in ("deaths", "timeline", "summary", "effects")):
+                    and parts[3] in ("deaths", "timeline", "summary", "effects", "log")):
                 idx = int(parts[2]) - 1
                 if not (0 <= idx < len(tracker.history)):
                     return self._json({"error": "no such pull"}, 404)
@@ -284,6 +301,12 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                         from analysis import effects
                         return self._json(effects.build_effect_uptime(
                             encounter.log_path, encounter.start_line, encounter.end_line))
+                    elif parts[3] == "log":
+                        from analysis import log_view
+                        qs = parse_qs(u.query)
+                        return self._json(log_view.build_log_page(
+                            encounter.log_path, encounter.start_line, encounter.end_line,
+                            q=qs.get("q", [""])[0], kind=qs.get("kind", [""])[0], **_page_args(qs)))
                     else:
                         from analysis import fight_summary
                         defs = boss_state.definitions if boss_state else None

@@ -724,7 +724,7 @@ class TestCorpusRouteSuccessPaths:
         from web_server_helpers import CorpusState as _CS
         monkeypatch.setattr(_CS, "index", lambda self: fake_index)
 
-        for route in ("deaths", "timeline", "summary", "effects"):
+        for route in ("deaths", "timeline", "summary", "effects", "log"):
             status, body = _get(
                 base, f"/api/corpus/{route}?file=combat_test.txt&start=1&end=7")
             assert status == 200, (route, body)
@@ -758,9 +758,23 @@ class TestRealLogRoutes:
         base, tracker, *_ = env
         sample = _write_sample_log(tmp_path)
         _add_pull(tracker, log_path=str(sample), start_line=1, end_line=7)
-        for route in ("deaths", "timeline", "summary", "effects"):
+        for route in ("deaths", "timeline", "summary", "effects", "log"):
             status, body = _get(base, f"/api/history/1/{route}")
             assert status == 200, (route, body)
+
+    def test_history_log_pages_and_filters(self, env, tmp_path):
+        base, tracker, *_ = env
+        sample = _write_sample_log(tmp_path)
+        _add_pull(tracker, log_path=str(sample), start_line=1, end_line=7)
+        status, everything = _get(base, "/api/history/1/log")
+        assert status == 200 and everything["total"] >= 5
+        status, smash = _get(base, "/api/history/1/log?q=smash&kind=damage")
+        assert status == 200 and smash["total"] == 2
+        assert all(r["ability"] == "Smash" and r["kind"] == "damage" for r in smash["rows"])
+        status, page = _get(base, "/api/history/1/log?offset=1&limit=2&q=junk-int-ok")
+        assert status == 200 and page["rows"] == []
+        status, bad = _get(base, "/api/history/1/log?limit=abc&offset=zzz")
+        assert status == 200 and bad["limit"] == 200 and bad["offset"] == 0
 
     def test_history_effects_reports_the_holders_uptime(self, env, tmp_path):
         base, tracker, *_ = env
