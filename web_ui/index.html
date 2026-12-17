@@ -128,11 +128,19 @@
 
     <div class="panel">
       <h2>Meter</h2>
+      <div class="filters" id="meter-cols" title="Extra columns -- remembered in this browser">
+        <span class="sub">Also show:</span>
+        <label class="fld row"><input type="checkbox" data-col="tps"><span>TPS</span></label>
+        <label class="fld row"><input type="checkbox" data-col="apm"><span>APM</span></label>
+        <label class="fld row"><input type="checkbox" data-col="interrupted"><span>Interrupted</span></label>
+      </div>
       <div class="tw"><table id="meter">
         <thead><tr>
           <th>Player</th><th>DPS</th><th>Boss DPS</th><th>HPS (Raw)</th><th>HPS (Eff.)</th><th>Damage Taken</th><th>Mitigated</th><th>Deaths</th>
+          <th class="x-tps">TPS</th><th class="x-apm">APM</th><th class="x-interrupted" title="Times this player's own cast was interrupted">Interrupted</th>
         </tr></thead>
         <tbody></tbody>
+        <tfoot></tfoot>
       </table></div>
       <p class="empty" id="meter-empty" style="display:none">No combat data yet.</p>
     </div>

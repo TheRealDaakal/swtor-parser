@@ -93,15 +93,61 @@ function refreshActiveTab() {
 }
 
 // -------------------------------------------------------------- live tab
+// Optional Live-meter columns, remembered per browser. Off by default so the
+// table stays as it was for anyone who never asks for them.
+const METER_EXTRA = ['tps', 'apm', 'interrupted'];
+function meterCols() {
+  try { return JSON.parse(localStorage.getItem('meterCols') || '[]').filter(c => METER_EXTRA.includes(c)); }
+  catch { return []; }
+}
+function applyMeterCols() {
+  const on = meterCols();
+  for (const c of METER_EXTRA) {
+    const show = on.includes(c);
+    document.querySelectorAll(`#meter .x-${c}`).forEach(el => { el.style.display = show ? '' : 'none'; });
+    const box = document.querySelector(`#meter-cols [data-col="${c}"]`);
+    if (box) box.checked = show;
+  }
+}
+$('#meter-cols').addEventListener('change', e => {
+  const c = e.target.dataset.col;
+  if (!c) return;
+  const on = new Set(meterCols());
+  e.target.checked ? on.add(c) : on.delete(c);
+  localStorage.setItem('meterCols', JSON.stringify([...on]));
+  applyMeterCols();
+});
+applyMeterCols();   // honour the saved choice before the first snapshot arrives
+
+// The group's combined numbers -- the one row a raid leader scans for.
+// Mitigation isn't summed: it's a per-player percentage, so an average of
+// them would claim more than it knows.
+function meterTotals(players) {
+  const sum = k => players.reduce((a, p) => a + (p[k] || 0), 0);
+  return { dps: sum('dps'), boss_dps: sum('boss_dps'), hps: sum('hps'), effective_hps: sum('effective_hps'),
+           taken: sum('taken'), deaths: sum('deaths'), tps: sum('tps'), apm: sum('apm'),
+           interrupted: sum('interrupted') };
+}
+
 function renderMeter(players) {
   const tbody = $('#meter tbody');
+  const tfoot = $('#meter tfoot');
   const empty = $('#meter-empty');
   if (!players.length) {
     tbody.innerHTML = '';
+    tfoot.innerHTML = '';
     empty.style.display = '';
     return;
   }
   empty.style.display = 'none';
+  const t = meterTotals(players);
+  tfoot.innerHTML = `<tr style="font-weight:700;border-top:1px solid var(--hairline)">
+      <td class="name">Group total</td>
+      <td class="accent">${fmt(t.dps)}</td><td class="accent">${fmt(t.boss_dps)}</td>
+      <td class="good">${fmt(t.hps)}</td><td class="good">${fmt(t.effective_hps)}</td>
+      <td>${fmt(t.taken)}</td><td>—</td><td>${t.deaths}</td>
+      <td class="x-tps">${fmt(t.tps)}</td><td class="x-apm">${fmt(t.apm)}</td><td class="x-interrupted">${t.interrupted}</td>
+    </tr>`;
   tbody.innerHTML = players.map(p => {
     const mitText = (p.taken > 0 || p.mitigated > 0) ? `${Math.round(p.mitigated)}%` : '—';
     return `<tr>
@@ -113,8 +159,12 @@ function renderMeter(players) {
       <td>${fmt(p.taken)}</td>
       <td>${mitText}</td>
       <td>${p.deaths}</td>
+      <td class="x-tps">${fmt(p.tps || 0)}</td>
+      <td class="x-apm">${fmt(p.apm || 0)}</td>
+      <td class="x-interrupted">${p.interrupted || 0}</td>
     </tr>`;
   }).join('');
+  applyMeterCols();
 }
 
 function renderAlerts(alerts) {
