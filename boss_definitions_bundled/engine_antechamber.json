@@ -1,0 +1,1 @@
+{"id":"engine_antechamber","name":"Engine Antechamber","boss_names":["Dark Acolyte","Light Acolyte"],"boss_npc_ids":["4946333446176768","4946329151209472"],"area_id":"945872057669684","phases":[{"id":"main","name":"Main Phase"}],"timers":[],"counters":[]}
