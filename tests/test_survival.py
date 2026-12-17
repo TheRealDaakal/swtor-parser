@@ -55,10 +55,15 @@ def cast(sec, victim, ability):
             f"[Event {{836045448945472}}: AbilityActivate {{836045448945479}}]")
 
 
-def run(lines, outcome=None):
+def run(lines, outcome=None, kill_names=None):
     events = [parse_line(l, line_number=i) for i, l in enumerate(lines, 1)]
     assert all(e is not None for e in events)
-    return analyze_survival_events(events, outcome)
+    return analyze_survival_events(events, outcome, kill_names)
+
+
+def boss_death(sec, name="Boss"):
+    return (f"[{ts(sec)}] [@Ana#1|(0,0,0,0)|({HPMAX}/{HPMAX})] [{name} {{4001}}:5|(0,0,0,0)|(0/1000000)] [] "
+            f"[Event {{836045448945472}}: Death {{836045448945493}}]")
 
 
 def only_death(report, victim="Ana"):
@@ -328,11 +333,95 @@ class TestConsequences:
         assert r["deaths"] == [] and r["summary"]["total_deaths"] == 0
 
 
+class TestPostKill:
+    """Tyth's arena drops ~7s after the kill: 11 of 14 deaths on a kill, all falls."""
+
+    def lines(self):
+        # Ana dies mid-fight (t=20); the boss dies at t=60; five fall at t=67.
+        mid = [dmg(0, n, "Poke", 1000, HPMAX - 1000) for n in ROSTER]
+        mid += [dmg(20, "Ana", "Crush", HPMAX, 0), death(20, "Ana")]
+        mid += [boss_death(60)]
+        for n in ("Bo", "Cy", "Di", "Ed", "Fy"):
+            mid += [fall(67, n, 400000), death(67, n)]
+        return mid
+
+    def test_deaths_after_the_boss_dies_are_post_kill(self):
+        r = run(self.lines(), "kill", ["Boss"])
+        by = {d["victim"]: d["consequence"] for d in r["deaths"]}
+        assert by["Ana"] == "survived_pull"
+        assert {by[n] for n in ("Bo", "Cy", "Di", "Ed", "Fy")} == {"post_kill"}
+        assert r["kill_at"] == 60.0
+
+    def test_post_kill_deaths_are_counted_apart_and_not_decisive(self):
+        s = run(self.lines(), "kill", ["Boss"])["summary"]
+        assert s["total_deaths"] == 6 and s["post_kill_deaths"] == 5
+        assert s["by_consequence"] == {"survived_pull": 1, "post_kill": 5}
+        assert s["decisive_deaths"] == 0
+        assert s["first_death"]["victim"] == "Ana"
+
+    def test_without_kill_names_nothing_is_tagged(self):
+        r = run(self.lines(), "kill")
+        assert r["kill_at"] is None
+        assert {d["consequence"] for d in r["deaths"]} == {"survived_pull"}
+
+    def test_a_boss_that_dies_more_than_once_is_killed_at_its_last_death(self):
+        # Styrak dies in phases (real kills: 51s and 95s). A raid death between
+        # the two is still part of the fight.
+        lines = self.lines()[:-10] + [boss_death(30), dmg(40, "Gus", "Crush", HPMAX, 0), death(40, "Gus"),
+                                      boss_death(60)]
+        r = run(lines, "kill", ["Boss"])
+        assert r["kill_at"] == 60.0
+        assert {d["victim"]: d["consequence"] for d in r["deaths"]}["Gus"] == "survived_pull"
+
+    def test_a_boss_that_never_dies_tags_nothing(self):
+        lines = [l for l in self.lines() if "Boss {4001}:5|(0,0,0,0)|(0/1000000)" not in l or "Death" not in l]
+        assert run(lines, "kill", ["Boss"])["kill_at"] is None
+
+    def test_every_kill_entity_must_die(self):
+        # A two-boss encounter: killing only one of them is not a kill yet.
+        lines = self.lines() + [boss_death(70, "Other")]
+        r = run(lines, "kill", ["Boss", "Other"])
+        assert r["kill_at"] == 70.0                      # the LAST of them
+        assert {d["victim"]: d["consequence"] for d in r["deaths"]}["Bo"] == "survived_pull"  # t=67 < 70
+
+    def test_a_death_at_the_same_instant_as_the_kill_is_part_of_the_pull(self):
+        lines = [dmg(0, n, "Poke", 1000, HPMAX - 1000) for n in ROSTER]
+        lines += [dmg(60, "Ana", "Crush", HPMAX, 0), death(60, "Ana"), boss_death(60)]
+        assert run(lines, "kill", ["Boss"])["deaths"][0]["consequence"] == "survived_pull"
+
+    def test_a_wipe_ignores_kill_names(self):
+        r = run(pull([(100, "Ana"), (103, "Bo")]), "wipe", ["Boss"])
+        assert r["kill_at"] is None
+        assert [d["consequence"] for d in r["deaths"]] == ["first", "chain"]
+
+    def test_all_deaths_post_kill_leaves_no_first_death(self):
+        lines = [dmg(0, n, "Poke", 1000, HPMAX - 1000) for n in ROSTER] + [boss_death(10),
+                 fall(15, "Ana", 400000), death(15, "Ana")]
+        s = run(lines, "kill", ["Boss"])["summary"]
+        assert s["first_death"] is None and s["post_kill_deaths"] == 1
+
+
 class TestPlumbing:
     def test_midnight_rollover_keeps_time_monotonic(self):
         ev = [parse_line(dmg(0, "Ana", "x", 1, 1).replace("00:00:00.000", "23:59:58.000")),
               parse_line(dmg(0, "Ana", "x", 1, 1).replace("00:00:00.000", "00:00:02.000"))]
         assert _times(ev) == [0.0, 4.0]
+
+    def test_a_kill_from_a_log_file_resolves_the_boss_requirement_itself(self, tmp_path):
+        """analyze_survival looks up what the recognised boss needs to die."""
+        from analysis import survival as s
+        calls = []
+        orig = s._recognised_kill_names
+        s._recognised_kill_names = lambda ev: calls.append(1) or ["Boss"]
+        try:
+            log = tmp_path / "combat_test.txt"
+            log.write_text(chr(10).join(TestPostKill().lines()) + chr(10), encoding="utf-8")
+            r = s.analyze_survival(str(log), None, None, "kill")
+            wipe = s.analyze_survival(str(log), None, None, "wipe")
+        finally:
+            s._recognised_kill_names = orig
+        assert r["kill_at"] == 60.0 and len(calls) == 1      # looked up for the kill only
+        assert wipe["kill_at"] is None
 
     def test_reads_an_encounter_from_a_log_file(self, tmp_path):
         log = tmp_path / "combat_test.txt"

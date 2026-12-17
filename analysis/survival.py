@@ -42,6 +42,10 @@ Two kinds of question, two layers
    of those come after the raid was already lost. A death is ranked by its
    consequence: the first death and the ones near it decided the pull; the
    rest are noise to anyone asking "why did we wipe?".
+   Deaths AFTER the boss is dead are not part of the pull at all and are
+   labelled post_kill: Tyth's arena drops ~7 s after the kill and takes most
+   of the raid with it (11 of that pull's 14 deaths, 13 players falling for
+   ~90k each), which would otherwise read as a near-total wipe on a kill.
 
 Tool availability here reuses the cooldown inference from forensics.py
 (ability seen cast this pull, cooldown elapsed since). Proper ownership --
@@ -50,6 +54,7 @@ what a player's class actually has -- is a later step; the output says so.
 
 import math
 from collections import defaultdict
+from functools import lru_cache
 from typing import Dict, List, Optional
 
 from analysis.events import load_encounter_events
@@ -266,11 +271,34 @@ def _tools(victim: str, at_t: float, death_t: float, casts: Dict[str, Dict[str, 
 
 
 # ---------------------------------------------------------------- per pull
-def analyze_survival_events(events, outcome: Optional[str] = None) -> dict:
-    """Survival report for one pull's events (see module docstring)."""
+def _kill_time(events, times, kill_names) -> Optional[float]:
+    """When the kill completed (seconds into the pull), or None if there are no
+    names or any of them never died. That is the LAST death of the last
+    required entity to die: Styrak, for one, dies several times in a single
+    kill (phase deaths 51 s, 95 s ...), so the first death is not the kill.
+    Matched by name, as fight_summary does: a death line always carries the
+    entity's name, and npc ids can't be mapped back to a name."""
+    if not kill_names:
+        return None
+    last: Dict[str, float] = {}
+    wanted = set(kill_names)
+    for ev, t in zip(events, times):
+        if ev.is_death and ev.target in wanted:
+            last[ev.target] = t
+    return max(last.values()) if len(last) == len(wanted) else None
+
+
+def analyze_survival_events(events, outcome: Optional[str] = None,
+                            kill_names=None) -> dict:
+    """Survival report for one pull's events (see module docstring).
+
+    kill_names: the entities that must all die for this to be a kill (see
+    BossDefinition.kill_names). When given and they all die, player deaths
+    after that moment are labelled post_kill and take no part in the ranking."""
     if not events:
         return _empty(outcome)
     times = _times(events)
+    kill_at = _kill_time(events, times, kill_names)
 
     roster, deaths, revives = set(), [], defaultdict(list)
     casts: Dict[str, Dict[str, List[float]]] = {}
@@ -332,22 +360,36 @@ def analyze_survival_events(events, outcome: Optional[str] = None) -> dict:
 
     roster_size = len(roster)
     revive_log = [(rt, who) for who, rts in revives.items() for rt in rts]
-    collapse_at = _assign_consequences(reports, roster_size, outcome, revive_log)
+    collapse_at = _assign_consequences(reports, roster_size, outcome, revive_log, kill_at)
     return {
         "outcome": outcome, "roster_size": roster_size, "pull_seconds": round(times[-1], 1),
+        "kill_at": None if kill_at is None else round(kill_at, 1),
         "collapse_at": collapse_at, "deaths": reports,
         "summary": _summarise(reports), "heuristics": HEURISTICS, "note": ESTIMATE_NOTE,
     }
 
 
 def _assign_consequences(reports: List[dict], roster_size: int, outcome: Optional[str],
-                         revive_log: Optional[List[tuple]] = None) -> Optional[float]:
+                         revive_log: Optional[List[tuple]] = None,
+                         kill_at: Optional[float] = None) -> Optional[float]:
     """Labels each death: first / chain / contributing / cascade, or
     survived_pull when the raid killed the boss anyway. Returns when the raid
     collapsed (a wipe), or None. A raid is collapsed once COLLAPSE_FRACTION of
     the roster is dead AT THE SAME TIME -- a revive brings someone back, so a
-    raid that battle-rezzes its way out of a bad moment has not collapsed."""
+    raid that battle-rezzes its way out of a bad moment has not collapsed.
+
+    Deaths after kill_at (the boss already dead) are post_kill and are taken
+    out before anything is ranked or counted."""
     reports.sort(key=lambda r: r["t"])
+    if kill_at is not None:
+        for r in reports:
+            if r["t"] > kill_at:
+                r["consequence"] = "post_kill"
+        in_pull = [r for r in reports if r.get("consequence") != "post_kill"]
+        revive_log = [(rt, who) for rt, who in (revive_log or []) if rt <= kill_at]
+        collapse = _assign_consequences(in_pull, roster_size, outcome, revive_log)
+        reports[:] = in_pull + [r for r in reports if r.get("consequence") == "post_kill"]
+        return collapse
     if outcome == "kill":
         for r in reports:
             r["consequence"] = "survived_pull"
@@ -387,12 +429,14 @@ def _summarise(reports: List[dict]) -> dict:
     decisive = [r for r in reports if r.get("consequence") in ("first", "chain", "contributing")]
     for r in reports:
         by_consequence[r.get("consequence", "?")] += 1
+    in_pull = [r for r in reports if r.get("consequence") != "post_kill"]
     for r in decisive:
         by_class[r["class"]] += 1
         by_verdict[r["verdict"]["kind"]] += 1
-    first = reports[0] if reports else None
+    first = in_pull[0] if in_pull else None
     return {
-        "total_deaths": len(reports), "by_consequence": dict(by_consequence),
+        "total_deaths": len(reports), "post_kill_deaths": len(reports) - len(in_pull),
+        "by_consequence": dict(by_consequence),
         "decisive_deaths": len(decisive), "decisive_by_class": dict(by_class),
         "decisive_by_verdict": dict(by_verdict),
         "first_death": None if not first else {
@@ -402,11 +446,34 @@ def _summarise(reports: List[dict]) -> dict:
 
 
 def _empty(outcome: Optional[str]) -> dict:
-    return {"outcome": outcome, "roster_size": 0, "pull_seconds": 0.0, "collapse_at": None,
+    return {"outcome": outcome, "roster_size": 0, "pull_seconds": 0.0, "kill_at": None, "collapse_at": None,
             "deaths": [], "summary": _summarise([]), "heuristics": HEURISTICS, "note": ESTIMATE_NOTE}
 
 
+@lru_cache(maxsize=1)
+def _definitions():
+    from boss_definitions import load_definitions
+    from analysis.fight_summary import BUNDLED_BOSS_DIR
+    return load_definitions(BUNDLED_BOSS_DIR)
+
+
+def _recognised_kill_names(events) -> Optional[List[str]]:
+    """The kill requirement of whichever boss these events recognise as, or
+    None if no boss is recognised (trash, unknown content)."""
+    from boss_intelligence import BossEncounterState
+    state = BossEncounterState(_definitions())
+    for ev in events:
+        state.feed(ev, timer_engine=None)
+        if state.active_boss is not None:
+            return list(state.active_boss.kill_names())
+    return None
+
+
 def analyze_survival(path: str, start_line: Optional[int], end_line: Optional[int],
-                     outcome: Optional[str] = None) -> dict:
-    """Survival report for one encounter in a log file."""
-    return analyze_survival_events(load_encounter_events(path, start_line, end_line), outcome)
+                     outcome: Optional[str] = None, kill_names=None) -> dict:
+    """Survival report for one encounter in a log file. On a kill, what the
+    kill required is looked up from the recognised boss unless given."""
+    events = load_encounter_events(path, start_line, end_line)
+    if kill_names is None and outcome == "kill":
+        kill_names = _recognised_kill_names(events)
+    return analyze_survival_events(events, outcome, kill_names)
