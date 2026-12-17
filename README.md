@@ -131,6 +131,10 @@ steps above are for local dev builds, not how actual releases get cut.
 
 ## Corpus analytics (the part that isn't a BARAS clone)
 
+Inside the app this is the **Deep Dive** tab. The same analytics also still run
+as a standalone browser-only page, which is the older front end and no longer
+the main interface (the app does not launch it):
+
 ```
 python -m analysis.webapp
 ```
@@ -471,10 +475,14 @@ releases in December 2026 (GPL-3.0 for code, CC BY-SA 4.0 for encounter and
 effect definitions), and nothing BARAS-authored from those newer releases is
 included here: this project does not copy BARAS code or post-relicense
 definitions, and new features are written from scratch against our own logs.
-The one thing taken from the newer data is the Children of Nul roster -- boss
-names and NPC ids, which are SWTOR game identifiers that BARAS's notice
-excludes from its licenses. It is recognition only (no timers or mechanics),
-and none of those ids has been seen in a local log yet. This project is not
+The one deliberate exception is Children of Nul: its boss roster (names and
+NPC ids, which BARAS's notice excludes from its licenses as SWTOR game
+identifiers) and the mechanics for Kenox Oro and Force Experiment V-0R,
+which are adapted from BARAS's CC BY-SA 4.0 definition. Those two files
+(`kenox_oro.json`, `force_experiment_v_0r.json`) are therefore CC BY-SA 4.0,
+not MIT -- see [NOTICE-CHILDREN-OF-NUL.md](NOTICE-CHILDREN-OF-NUL.md) for
+the attribution, what was changed, and what that means if you reuse them.
+None of those ids has been seen in a local log yet, so they are unverified. This project is not
 affiliated with or endorsed by BARAS; any translation errors here are this
 project's own.
 
@@ -524,8 +532,11 @@ errors here are this project's own.
   stats, only events), so it can't be read automatically; every
   `is_affected_by_alacrity` flag was re-verified against BARAS's current
   source rather than guessed (see `dots_hots.py`'s module docstring).
-- Boss coverage: **63 definitions, 188 phases, 944 timers**, machine-
-  translated from all 53 of BARAS's encounter files. That is every boss in
+- Boss coverage: **164 definitions, 307 phases, 1,843 timers, 106 counters**
+  today. The original BARAS pass produced 63 definitions, 188 phases and
+  944 timers, machine-translated from all 53 of BARAS's encounter files;
+  flashpoints, Nathema, ORBS-sourced mechanics and Children of Nul came
+  after. That first pass covered every boss in
   BARAS's data that actually *has* timers: of its 236 boss entries, 175 have
   no timers at all (they exist purely so BARAS can split encounters), so the
   real target was 61 — not 236. Operations covered: R-4 Anomaly, Dxun, Gods
@@ -533,11 +544,11 @@ errors here are this project's own.
   Terror From Beyond, Temple of Sacrifice, Eternity Vault, Explosive
   Conflict, Karagga's Palace, Monolith, Toborro's Courtyard, Propagator
   Core, The Eyeless.
-- 52 of those 944 timers still carry an inert
-  `REPLACE_WITH_REAL_ABILITY_NAME_<id>` placeholder — an ability whose name
-  is in neither the log corpus nor BARAS's own name tables. They can't
-  false-match; they simply won't fire until filled in. 35 of the 63
-  definitions are placeholder-free.
+- Of the original 944 timers, 52 carried an inert
+  `REPLACE_WITH_REAL_ABILITY_NAME_<id>` placeholder -- an ability whose name
+  was in neither the log corpus nor BARAS's own name tables. Today exactly
+  one timer still does (`watchdog_1st_beam`). A placeholder can't
+  false-match; it simply won't fire until filled in.
 - Ability keywords come from two sources with different trust levels:
   resolved from real logs (authoritative — it's the text the client actually
   wrote), or from BARAS's `attack_types.csv`/`icons.csv` display labels
