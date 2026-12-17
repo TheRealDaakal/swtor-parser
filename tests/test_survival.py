@@ -412,7 +412,7 @@ class TestPlumbing:
         from analysis import survival as s
         calls = []
         orig = s._recognised_kill_names
-        s._recognised_kill_names = lambda ev: calls.append(1) or ["Boss"]
+        s._recognised_kill_names = lambda ev: calls.append(1) or (["Boss"], None)
         try:
             log = tmp_path / "combat_test.txt"
             log.write_text(chr(10).join(TestPostKill().lines()) + chr(10), encoding="utf-8")

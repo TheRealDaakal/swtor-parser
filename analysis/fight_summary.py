@@ -93,7 +93,7 @@ def build_fight_summary(path: str, start_line: Optional[int], end_line: Optional
             continue
         if still_alive is None:
             still_alive = set(kill_names(active))
-        if event.is_death and event.target:
+        if event.is_death and active.counts_toward_kill(event.target, event.target_npc_id):
             still_alive.discard(event.target)
 
     boss_name = boss_state.active_boss.name if boss_state.active_boss else None
