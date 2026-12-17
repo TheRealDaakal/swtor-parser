@@ -82,6 +82,21 @@ class TestBuildLiveSnapshot:
         assert result["players"][0]["name"] == "Dps"
         assert result["duration"] == 10.0
 
+    def test_rows_carry_tps_apm_and_interrupted_for_the_optional_meter_columns(self, monkeypatch):
+        tracker = StatsTracker()
+        enc = Encounter()
+        enc.start_time, enc.last_activity = 0.0, 20.0
+        p = PlayerStats(name="Dps", is_player=True)
+        p.damage_done = 1000.0
+        p.threat = 4000.0            # 200 TPS over 20 s
+        p.ability_casts = 30         # 90 APM
+        p.times_interrupted = 2
+        enc.players["Dps"] = p
+        monkeypatch.setattr(tracker, "display_encounter", lambda: enc)
+
+        row = build_live_snapshot(tracker, TimerEngine(), None, TauntTracker(), _Status())["players"][0]
+        assert (row["tps"], row["apm"], row["interrupted"]) == (200.0, 90.0, 2)
+
     def test_watching_and_boss_fields(self):
         tracker = StatsTracker()
         engine = TimerEngine()

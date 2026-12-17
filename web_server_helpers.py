@@ -50,6 +50,9 @@ def build_live_snapshot(tracker, timer_engine, boss_state, taunt_tracker, status
             "advanced_class": p.advanced_class if p else None,
             "discipline": p.discipline if p else None,
             "item_rating": p.item_rating if p else None,
+            "tps": p.tps(duration) if p else 0.0,
+            "apm": p.apm(duration) if p else 0.0,
+            "interrupted": p.times_interrupted if p else 0,
         })
 
     all_timers = timer_engine.snapshot()
