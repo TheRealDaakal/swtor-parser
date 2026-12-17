@@ -34,6 +34,27 @@ import storage
 
 REFRESH_MS = 500
 
+# Per-player metrics PlayerStats already computes -- shown as plain ranked
+# bars, same as the Damage/Healing frames. Threat is the log's own running
+# ModifyThreat total (not a true threat table: SWTOR doesn't log one), and
+# "interrupted" counts how often THAT player's own cast got interrupted.
+_PLAYER_METRICS = {
+    "burst_dps": lambda p, duration: p.burst_dps(),
+    "apm": lambda p, duration: p.apm(duration),
+    "threat": lambda p, duration: p.threat,
+    "interrupted": lambda p, duration: float(p.times_interrupted),
+}
+
+
+def player_metric_rows(kind: str, enc, duration: float):
+    """(name, value) rows for one of _PLAYER_METRICS, highest first, with
+    players who have nothing to show dropped -- same shape the other bar
+    frames hand to BarOverlay.render()."""
+    metric = _PLAYER_METRICS[kind]
+    data = [(p.name, metric(p, duration)) for p in enc.players.values() if p.is_player]
+    data = [r for r in data if r[1] != 0]
+    return sorted(data, key=lambda r: -r[1])
+
 
 class OverlayManager:
     def __init__(self, tracker, timer_engine, boss_state=None, hot_tracker=None, taunt_tracker=None,
@@ -407,6 +428,8 @@ class OverlayManager:
                 )
                 data = [r for r in data if r[1] > 0]
                 o.render(data, total=sum(r[1] for r in data), subtitle=boss)
+            elif kind in _PLAYER_METRICS:
+                o.render(player_metric_rows(kind, enc, duration))
             elif kind == "absorbed":
                 # Raw absorbed magnitude, not the percentage -- bars only
                 # make sense as a comparable quantity across players, and
