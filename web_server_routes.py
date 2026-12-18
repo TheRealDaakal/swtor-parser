@@ -297,6 +297,30 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                 pulls.sort(key=lambda p: (p["date"] or "", p["time"] or ""), reverse=True)
                 return self._json({"built": True, "pulls": pulls})
 
+            if u.path == "/api/corpus/patterns":
+                # What keeps happening on one boss, across every logged wipe.
+                qs = parse_qs(u.query)
+                boss_id = (qs.get("boss_id", [""])[0]).strip()
+                if not boss_id:
+                    return self._json({"error": "boss_id is required"}, 400)
+                idx = corpus_state.index()
+                if idx is None:
+                    return self._json({"built": False})
+                from analysis import corpus, patterns, review
+                row = next((e for _s, e in corpus.boss_encounters(idx, boss_id)), None)
+                if row is None:
+                    return self._json({"error": "no such boss in the index"}, 404)
+                digests = corpus_state.digests()
+                if digests is None:
+                    return self._json({"built": True, "ready": False, "boss": row["boss"]})
+                boss = row["boss"]
+                wipes = sum(1 for p in digests if p["boss"] == boss and p["outcome"] == "wipe" and p["deaths"])
+                report = patterns.boss_patterns(digests, boss)
+                if report and qs.get("anonymize", [""])[0] == "1":
+                    report = patterns.alias_report(report, review.Aliaser())
+                return self._json({"built": True, "ready": True, "boss": boss, "wipes": wipes,
+                                   "min_wipes": patterns.MIN_WIPES, "patterns": report})
+
             if u.path == "/api/corpus/trend":
                 # Validate the request BEFORE looking at index state: a
                 # malformed call is malformed whether or not anything has
