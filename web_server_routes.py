@@ -94,6 +94,15 @@ def _corpus_burndown(idx: dict, session: dict, start_line: int, end_line: int) -
     return {"entity": mine["entity"], "pulls": pulls}
 
 
+def _review_json(path, start_line, end_line, outcome, boss, digests, anonymize: bool) -> dict:
+    """The post-wipe review for one pull. The survival analysis is the slow
+    part (it re-reads the pull and, on first use, loads the corpus-wide
+    loadouts); phrasing it is not."""
+    from analysis import review, survival
+    report = survival.analyze_survival(path, start_line, end_line, outcome)
+    return review.build_review(report, boss, digests, review.Aliaser() if anonymize else None)
+
+
 def _page_args(qs) -> dict:
     """offset/limit from a query string; junk falls back to the defaults
     (log_view clamps the range itself)."""
@@ -310,7 +319,8 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
             # caller-supplied name onto a directory is how you get path
             # traversal.
             if u.path in ("/api/corpus/deaths", "/api/corpus/timeline", "/api/corpus/summary",
-                          "/api/corpus/effects", "/api/corpus/log", "/api/corpus/burndown"):
+                          "/api/corpus/effects", "/api/corpus/log", "/api/corpus/burndown",
+                          "/api/corpus/review"):
                 qs = parse_qs(u.query)
                 fname = (qs.get("file", [""])[0]).strip()
                 try:
@@ -340,6 +350,12 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                         return self._json(effects.build_effect_uptime(path, start_line, end_line))
                     if u.path == "/api/corpus/burndown":
                         return self._json(_corpus_burndown(idx, session, start_line, end_line))
+                    if u.path == "/api/corpus/review":
+                        here = next((e for e in session.get("encounters", [])
+                                     if e.get("start_line") == start_line and e.get("end_line") == end_line), {})
+                        return self._json(_review_json(
+                            path, start_line, end_line, here.get("outcome"), here.get("boss"),
+                            corpus_state.digests(), qs.get("anonymize", [""])[0] == "1"))
                     if u.path == "/api/corpus/log":
                         from analysis import log_view
                         return self._json(log_view.build_log_page(
@@ -392,7 +408,7 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
             # forensics/timeline views already use, just pointed at a pull
             # from live/imported History instead of the corpus index.
             if (len(parts) == 4 and parts[:2] == ["api", "history"] and parts[2].isdigit()
-                    and parts[3] in ("deaths", "timeline", "summary", "effects", "log", "burndown")):
+                    and parts[3] in ("deaths", "timeline", "summary", "effects", "log", "burndown", "review")):
                 idx = int(parts[2]) - 1
                 if not (0 <= idx < len(tracker.history)):
                     return self._json({"error": "no such pull"}, 404)
@@ -416,6 +432,15 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                             encounter.log_path, encounter.start_line, encounter.end_line))
                     elif parts[3] == "burndown":
                         return self._json(_burndown_overlay(tracker, idx))
+                    elif parts[3] == "review":
+                        from analysis import fight_summary
+                        defs = boss_state.definitions if boss_state else None
+                        fs = fight_summary.build_fight_summary(
+                            encounter.log_path, encounter.start_line, encounter.end_line, defs)
+                        return self._json(_review_json(
+                            encounter.log_path, encounter.start_line, encounter.end_line,
+                            fs.get("outcome"), fs.get("boss_name"), corpus_state.digests(),
+                            parse_qs(u.query).get("anonymize", [""])[0] == "1"))
                     elif parts[3] == "log":
                         from analysis import log_view
                         qs = parse_qs(u.query)

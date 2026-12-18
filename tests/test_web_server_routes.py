@@ -1325,3 +1325,111 @@ class TestOverlayOpacityRoute:
         assert _post(base, "/api/overlays/opacity", {"key": "dps", "opacity": "lots"})[0] == 400
         assert _post(base, "/api/overlays/opacity", {"key": "dps"})[0] == 400
         assert _post(base, "/api/overlays/opacity", {"key": "ghost", "opacity": 0.5})[0] == 400
+
+
+class TestReviewRoutes:
+    """The post-wipe review endpoints. The survival analysis itself is covered
+    in test_survival.py and the wording in test_review.py; this checks routing,
+    how the outcome/boss are resolved, anonymising, and the digest plumbing."""
+
+    @pytest.fixture(autouse=True)
+    def _no_real_loadouts(self, monkeypatch):
+        # "auto" loadouts would scan the user's real CombatLogs folder.
+        import analysis.loadouts as loadouts_mod
+        monkeypatch.setattr(loadouts_mod, "get", lambda *a, **k: None)
+
+    def _indexed(self, monkeypatch, tmp_path):
+        sample = _write_sample_log(tmp_path)
+        idx = json.loads(json.dumps(_FAKE_INDEX))
+        idx["sessions"][0]["path"] = str(sample)
+        from web_server_helpers import CorpusState as _CS
+        monkeypatch.setattr(_CS, "index", lambda self: idx)
+
+    def test_corpus_review_returns_the_finished_review_for_an_indexed_pull(self, env, monkeypatch, tmp_path):
+        base, *_ = env
+        self._indexed(monkeypatch, tmp_path)
+        status, rv = _get_status(base, "/api/corpus/review?file=combat_test.txt&start=1&end=7")
+        assert status == 200
+        assert rv["boss"] == "Test Boss" and rv["outcome"] == "kill"       # both come from the index row
+        assert rv["headline"].startswith("Kill. Player died first")
+        assert rv["patterns_ready"] is False and rv["seen_before"] == []   # no digests in the isolated data dir
+        assert "numbers allowed it" in rv["gloss"]
+
+    def test_anonymize_flag_hides_real_names(self, env, monkeypatch, tmp_path):
+        base, *_ = env
+        self._indexed(monkeypatch, tmp_path)
+        _, rv = _get_status(base, "/api/corpus/review?file=combat_test.txt&start=1&end=7&anonymize=1")
+        assert rv["headline"].startswith("Kill. Player 1 died first")
+        shown = [c["victim"] for c in rv["decisive"] + rv["cascade"]] + [m["victim"] for m in rv["strip"]["markers"]]
+        assert shown and all(name == "Player 1" for name in shown)
+
+    def test_digests_feed_seen_before(self, env, monkeypatch, tmp_path):
+        base, *_ = env
+        self._indexed(monkeypatch, tmp_path)
+        from web_server_helpers import CorpusState as _CS
+        seen = {}
+        monkeypatch.setattr(_CS, "digests", lambda self: seen.setdefault("d", []))
+        status, rv = _get_status(base, "/api/corpus/review?file=combat_test.txt&start=1&end=7")
+        assert status == 200 and rv["patterns_ready"] is True              # built, just nothing recurring in it
+
+    def test_unknown_file_and_unbuilt_index_and_missing_range(self, env, monkeypatch, tmp_path):
+        base, *_ = env
+        assert _get_status(base, "/api/corpus/review?file=x.txt&start=1&end=2")[0] == 409
+        self._indexed(monkeypatch, tmp_path)
+        assert _get_status(base, "/api/corpus/review?file=nope.txt&start=1&end=2")[0] == 404
+        assert _get_status(base, "/api/corpus/review?file=combat_test.txt")[0] == 400
+
+    def test_history_review_no_such_pull_no_range_and_success(self, env, tmp_path):
+        base, tracker, *_ = env
+        assert _get_status(base, "/api/history/9/review")[0] == 404
+        _add_pull(tracker)
+        status, body = _get_status(base, "/api/history/1/review")
+        assert status == 404 and "line-range" in body["error"]
+        sample = _write_sample_log(tmp_path)
+        _add_pull(tracker, log_path=str(sample), start_line=1, end_line=7)
+        status, rv = _get_status(base, "/api/history/2/review")
+        assert status == 200 and "Player" in rv["headline"] and rv["decisive"]
+
+    def test_history_review_unreadable_log_is_500_not_a_crash(self, env, tmp_path):
+        base, tracker, *_ = env
+        _add_pull(tracker, log_path=str(tmp_path / "gone.txt"), start_line=1, end_line=5)
+        assert _get_status(base, "/api/history/1/review")[0] == 500
+
+    def test_status_reports_whether_patterns_are_ready(self, env):
+        base, *_ = env
+        _, body = _get_status(base, "/api/corpus/status")
+        assert body["patterns_ready"] is False
+
+    def test_status_with_a_digest_cache_present_does_not_deadlock(self, env, monkeypatch, tmp_path):
+        """digests() and status() share one lock; status() once called digests() while holding it,
+        which hung the request forever -- but only once a cache file existed."""
+        base, *_ = env
+        import analysis.patterns as patterns_mod
+        cache = tmp_path / "survival_digests.json"
+        cache.write_text(json.dumps({"version": patterns_mod.DIGEST_VERSION, "files": {}}), encoding="utf-8")
+        monkeypatch.setattr(patterns_mod, "_cache_path", lambda: cache)
+        status, body = _get_status(base, "/api/corpus/status")      # urlopen has a 30 s timeout
+        assert status == 200 and body["patterns_ready"] is True
+
+    def test_rebuild_also_builds_digests_and_a_digest_failure_keeps_the_index(self, env, monkeypatch):
+        base, *_ = env
+        import time
+        import analysis.corpus as corpus_mod
+        import analysis.patterns as patterns_mod
+        fake = {"version": 9, "sessions": [], "built_at": 1.0, "log_dir": "x"}
+        monkeypatch.setattr(corpus_mod, "build_index", lambda progress=None, force=True: fake)
+        calls = []
+
+        def boom(index, progress=None, **kw):
+            calls.append(index)
+            raise RuntimeError("disk full")
+        monkeypatch.setattr(patterns_mod, "build_digests", boom)
+        status, body = _post(base, "/api/corpus/rebuild")
+        assert status == 200 and body["started"] is True
+        for _ in range(100):
+            _, st = _get_status(base, "/api/corpus/status")
+            if calls and not st["building"]:
+                break
+            time.sleep(0.05)
+        assert calls == [fake]
+        assert st["built"] is True and "digests failed" in (st["error"] or "")

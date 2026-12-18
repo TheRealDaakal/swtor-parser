@@ -42,6 +42,7 @@ import glob
 import json
 import os
 import re
+import threading
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -287,11 +288,15 @@ class Loadouts:
 
 
 _memo: Optional[Loadouts] = None
+_memo_lock = threading.Lock()
 
 
 def get(rebuild: bool = False, progress=None) -> Loadouts:
-    """The process-wide Loadouts, built (or loaded from cache) on first use."""
+    """The process-wide Loadouts, built (or loaded from cache) on first use.
+    Locked: the web server calls this from several request threads at once, and
+    two simultaneous first calls would each scan the whole corpus."""
     global _memo
-    if _memo is None or rebuild:
-        _memo = Loadouts.build(progress=progress)
-    return _memo
+    with _memo_lock:
+        if _memo is None or rebuild:
+            _memo = Loadouts.build(progress=progress)
+        return _memo
