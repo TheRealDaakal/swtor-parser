@@ -321,6 +321,7 @@ async function openPull(pullNum) {
   renderPullModal(d);
   if (d.can_upload) {
     loadPullSummary(d.pull);
+    loadReviewInto($('#m-review-box'), `/api/history/${d.pull}/review`);
     loadPullTimeline(d.pull, d.duration);
     loadPullDeaths(d.pull, d);
     loadPullEffects(d.pull);
@@ -373,7 +374,7 @@ function renderPullModal(d) {
         <div class="sub">${d.duration.toFixed(1)}s · double-click a player for ability breakdown</div>
       </div>
     </div>
-    ${d.can_upload ? '<div id="m-summary-box"></div>' : ''}
+    ${d.can_upload ? '<div id="m-summary-box"></div><div id="m-review-box" style="margin-top:14px"></div>' : ''}
     <div class="tw"><table><thead><tr>
       <th>Player</th><th>DPS</th><th>HPS</th><th>Damage Taken</th><th>Mitigated</th><th>Deaths</th>
     </tr></thead><tbody>${rows}</tbody></table></div>
@@ -750,6 +751,103 @@ function timelineChart(box, summaryEl, tl, totalDuration) {
 /* Ported from analysis/static/app.js -- same death-forensics rendering the
    corpus browser uses, adapted to write into a given container instead of
    a fixed page section. */
+// ------------------------------------------------- post-wipe review
+// All wording comes finished from analysis/review.py; this only lays it out.
+const REVIEW_ANON_KEY = 'dps.review.anonymize';
+const REVIEW_COLOURS = { first: 'var(--critical)', chain: 'var(--serious)', contributing: 'var(--serious)',
+  cascade: 'var(--ink-muted)', survived_pull: 'var(--ink-muted)', post_kill: 'var(--ink-muted)' };
+
+function reviewStripSvg(s) {
+  const W = 640, L = 10, R = 630, span = Math.max(s.to_secs - s.from_secs, 1);
+  const x = t => (L + (t - s.from_secs) / span * (R - L)).toFixed(1);
+  const step = span <= 60 ? 10 : span <= 150 ? 20 : 30;
+  let g = `<line x1="${L}" y1="58" x2="${R}" y2="58" stroke="var(--baseline)"/>`;
+  for (let t = Math.ceil(s.from_secs / step) * step; t <= s.to_secs; t += step) {
+    g += `<line x1="${x(t)}" y1="58" x2="${x(t)}" y2="63" stroke="var(--baseline)"/>
+      <text x="${x(t)}" y="76" text-anchor="middle">${t} s</text>`;
+  }
+  if (s.collapse_at != null && s.collapse_at >= s.from_secs && s.collapse_at <= s.to_secs) {
+    const cx = Number(x(s.collapse_at));
+    g += `<line x1="${cx}" y1="14" x2="${cx}" y2="64" stroke="var(--ink-muted)" stroke-dasharray="3 3"/>
+      <text x="${cx + 4}" y="11" ${cx > R - 70 ? `text-anchor="end" transform="translate(-8 0)"` : ''}>raid collapsed</text>`;
+  }
+  const decisive = s.markers.filter(m => ['first', 'chain', 'contributing'].includes(m.consequence));
+  s.markers.forEach(m => {
+    const c = REVIEW_COLOURS[m.consequence] || 'var(--ink-muted)';
+    if (m.window) g += `<line x1="${x(Math.max(m.window[0], s.from_secs))}" y1="48" x2="${x(m.window[1])}" y2="48"
+      stroke="${c}" stroke-width="3" stroke-linecap="round"><title>last realistic window</title></line>`;
+    const big = m.consequence === 'first';
+    g += `<circle cx="${x(m.t)}" cy="58" r="${big ? 6 : decisive.includes(m) ? 5 : 3.5}" fill="${c}">
+      <title>${esc(m.victim)} at ${m.t.toFixed(1)} s</title></circle>`;
+  });
+  decisive.forEach((m, i) => {
+    g += `<text class="who" x="${x(m.t)}" y="${i % 2 ? 28 : 42}" text-anchor="middle">${esc(m.victim)}</text>`;
+  });
+  return `<svg class="rv-strip" viewBox="0 0 ${W} 84" role="img"
+    aria-label="Deaths from ${s.from_secs} to ${s.to_secs} seconds into the pull">${g}</svg>`;
+}
+
+function reviewCardHtml(c, open) {
+  const ev = u => u.evidence ? ` <span class="ev">(${esc(u.evidence)})</span>` : '';
+  const toolsHtml = c.tools.lines.map((l, i) =>
+    `<div class="tools">${esc(l)}${i === 0 && c.tools.unused.length
+      ? c.tools.unused.map(ev).join('') : ''}</div>`).join('');
+  return `<details class="rv-card ${c.consequence === 'first' ? 'first' : ''}" ${open ? 'open' : ''}>
+    <summary><span class="who">${esc(c.victim)}</span>
+      <span class="meta">${[c.class, c.t.toFixed(1) + ' s', c.consequence === 'first' ? 'first death' : null, c.kind]
+        .filter(Boolean).map(esc).join(' · ')}</span>
+      <span class="rv-pill ${esc(c.verdict.tone)}" title="Confidence: ${esc(c.verdict.confidence)}">
+        ${esc(c.verdict.label)} · ${esc(c.verdict.confidence)}</span></summary>
+    <div class="body">${c.lines.map(l => `<div>${esc(l)}</div>`).join('')}${toolsHtml}</div>
+  </details>`;
+}
+
+function renderReviewInto(box, rv, reload) {
+  if (!rv.boss && !rv.decisive.length) { box.innerHTML = ''; return; }   // not a fight worth reviewing
+  const outcome = rv.outcome === 'kill' ? ['KILL', 'var(--good)'] : rv.outcome === 'wipe' ? ['WIPE', 'var(--critical)']
+    : [(rv.outcome || 'pull').toUpperCase(), 'var(--ink-muted)'];
+  const anon = localStorage.getItem(REVIEW_ANON_KEY) === '1';
+  box.innerHTML = `<div class="panel rv">
+    <div class="rv-head">
+      <span class="pill" style="font-weight:700;letter-spacing:.03em;color:${outcome[1]}">${outcome[0]}</span>
+      <span class="rv-title">${esc(rv.boss || 'Pull')} &mdash; why ${rv.outcome === 'kill' ? 'it went the way it did' : 'we wiped'}</span>
+      <label class="rv-anon" title="Replace player names with Player 1, 2, 3... in order of death, e.g. before sharing a screenshot">
+        <input type="checkbox" ${anon ? 'checked' : ''}> hide names</label>
+    </div>
+    <div><div class="rv-headline">${esc(rv.headline)}</div>
+      ${rv.detail ? `<div class="rv-detail">${esc(rv.detail)}</div>` : ''}</div>
+    ${rv.strip ? `<div>${reviewStripSvg(rv.strip)}
+      <div class="rv-legend"><span><i style="background:var(--critical)"></i>first death</span>
+        <span><i style="background:var(--serious)"></i>decisive</span>
+        <span><i style="background:var(--ink-muted)"></i>after the collapse</span>
+        <span>bar = last realistic window</span></div></div>` : ''}
+    ${rv.decisive.map((c, i) => reviewCardHtml(c, i === 0)).join('')}
+    ${rv.cascade.length ? `<details class="rv-card"><summary><span class="meta">${rv.cascade.length} more
+      death${rv.cascade.length === 1 ? '' : 's'} after the raid was already lost</span></summary>
+      <div class="body">${rv.cascade.map(d => `<div>${esc(d.victim)} at ${d.t.toFixed(1)} s${d.cause ? ' &mdash; ' + esc(d.cause) : ''}</div>`).join('')}</div></details>` : ''}
+    ${rv.after_kill.length ? `<div class="rv-hint">${rv.after_kill.length} more died after the boss was already dead
+      (${rv.after_kill.map(d => esc(d.victim)).join(', ')}); not counted against the pull.</div>` : ''}
+    ${rv.seen_before.length ? `<div><div class="rv-title" style="font-weight:600;margin-bottom:6px">Seen before${rv.boss ? ' on ' + esc(rv.boss) : ''}</div>
+      <ul class="rv-list">${rv.seen_before.map(s => `<li>${esc(s.text)}</li>`).join('')}</ul></div>`
+      : (rv.patterns_ready ? '' : `<div class="rv-hint">Recurring patterns appear here once the Deep Dive index has been rebuilt.</div>`)}
+    <div class="rv-foot">${esc(rv.gloss)} ${esc(rv.note)}</div>
+  </div>`;
+  $('input[type=checkbox]', box).addEventListener('change', e => {
+    localStorage.setItem(REVIEW_ANON_KEY, e.target.checked ? '1' : '0');
+    reload();
+  });
+}
+
+async function loadReviewInto(box, url) {
+  box.innerHTML = '<div class="panel"><div class="loading">Working out why&hellip;</div></div>';
+  const anon = localStorage.getItem(REVIEW_ANON_KEY) === '1';
+  try {
+    const rv = await api(url + (anon ? (url.includes('?') ? '&' : '?') + 'anonymize=1' : ''));
+    if (rv.error) { box.innerHTML = ''; return; }
+    renderReviewInto(box, rv, () => loadReviewInto(box, url));
+  } catch { box.innerHTML = ''; }       // the review is an addition: its absence is not an error state
+}
+
 function renderDeathsInto(container, res, pull) {
   if (!res.reports.length) return;
   const s = res.summary;
@@ -768,7 +866,6 @@ function renderDeathsInto(container, res, pull) {
 
   html += res.reports.map(r => {
     const mx = Math.max(...r.by_ability.map(a => a.total), 1);
-    const ready = r.defensives.filter(d => d.available_at_death && !d.used_in_window);
     return `<div class="death">
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap">
         <div><span class="who">${esc(r.victim)}</span>
@@ -779,10 +876,6 @@ function renderDeathsInto(container, res, pull) {
         Killed by <b>${esc(r.killing_blow.ability)}</b>
         from ${esc(r.killing_blow.source || 'unknown')} for
         <b>${fmt(r.killing_blow.amount)}</b></div></div>` : ''}
-      ${ready.length ? `<div class="callout"><span class="ico">▲</span><div>
-        <b>${ready.map(d => esc(d.ability)).join(', ')}</b> looked available and wasn't used
-        <span class="dim">— inferred from casts seen this pull, so treat as a hint not a verdict</span>
-        </div></div>` : ''}
       <div class="tw"><table>
         <thead><tr><th>Incoming</th><th>Total</th><th></th><th>Hits</th><th>Biggest</th><th>From</th></tr></thead>
         <tbody>${r.by_ability.map(a => `<tr>
@@ -1932,6 +2025,7 @@ async function ddShowPull(pull) {
   tlBox.innerHTML = '<div class="loading">Re-reading the log…</div>';
   $('#dd-deaths-box').innerHTML = '';
   $('#dd-effects-box').innerHTML = '';
+  loadReviewInto($('#dd-review-box'), `/api/corpus/review?${q}`);
   renderBurndownInto($('#dd-burndown-box'), null, `/api/corpus/burndown?${q}`);
   renderLogInto($('#dd-log-box'), params => `/api/corpus/log?${q}&${params}`);
 

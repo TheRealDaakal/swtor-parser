@@ -167,10 +167,28 @@ class CorpusState:
                 self._loaded = True
             return self._index
 
+    def digests(self):
+        """Per-pull survival digests (analysis.patterns), or None until built.
+        Re-read only when the cache file changes -- it is megabytes of JSON and
+        every review request wants it."""
+        from analysis import patterns
+        try:
+            stamp = patterns._cache_path().stat().st_mtime
+        except OSError:
+            return None
+        with self._lock:
+            if getattr(self, "_digests_stamp", None) == stamp:
+                return self._digests
+        loaded = patterns.load_digests()
+        with self._lock:
+            self._digests, self._digests_stamp = loaded, stamp
+        return loaded
+
     def status(self) -> dict:
         idx = self.index()
         from analysis import corpus
         encounters = len(list(corpus.all_encounters(idx))) if idx else 0
+        patterns_ready = self.digests() is not None      # takes the lock itself: not inside the block below
         with self._lock:
             return {
                 "built": idx is not None,
@@ -179,6 +197,7 @@ class CorpusState:
                 "error": self._error,
                 "sessions": len(idx.get("sessions", [])) if idx else 0,
                 "encounters": encounters,
+                "patterns_ready": patterns_ready,
                 "built_at": idx.get("built_at") if idx else None,
                 "log_dir": idx.get("log_dir") if idx else None,
             }
@@ -203,6 +222,16 @@ class CorpusState:
                 with self._lock:
                     self._index = index
                     self._loaded = True
+                # The review screen's "seen before" needs the survival digests.
+                # They are cached per file, so after the first (minutes-long)
+                # build this only touches logs that changed. A failure here
+                # must not undo the index that just succeeded.
+                try:
+                    from analysis import patterns
+                    patterns.build_digests(index, progress=progress)
+                except Exception as exc:
+                    with self._lock:
+                        self._error = f"Recurring-pattern digests failed: {exc}"
             except Exception as exc:
                 with self._lock:
                     self._error = str(exc)

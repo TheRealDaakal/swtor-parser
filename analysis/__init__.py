@@ -8,6 +8,7 @@ dataset rather than one session at a time.
   corpus.py        -- indexes every log file (cached, incremental)
   forensics.py     -- reconstructs what actually killed someone
   loadouts.py      -- which defensives a player has, and the evidence for each
+  review.py        -- the post-wipe review: a pull's survival report as a headline, cards and patterns
   patterns.py      -- recurring deaths across pulls: causes, repeat victims, unused tools
   survival.py      -- could it have been prevented? last realistic window; which deaths decided the pull
   timeline.py      -- time-bucketed damage/healing + phase offsets

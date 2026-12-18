@@ -62,3 +62,14 @@ def sim_clock(monkeypatch):
 
     set_time.get = lambda: box["t"]
     return set_time
+
+
+@pytest.fixture(autouse=True)
+def _no_real_survival_digests(monkeypatch):
+    """CorpusState.rebuild() builds survival digests after the index, on a
+    background thread that outlives the test that started it. Unstubbed, that
+    thread scans the developer's real CombatLogs and loadouts while later tests
+    run (and races test_loadouts' own monkeypatching). A test that wants the
+    real thing, or its own fake, just monkeypatches it again."""
+    from analysis import patterns
+    monkeypatch.setattr(patterns, "build_digests", lambda *a, **k: [])

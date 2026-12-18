@@ -63,6 +63,13 @@ def _file_key(path: str) -> str:
 
 
 # ---------------------------------------------------------------- digests
+def cause_of(death: dict) -> str:
+    """What to call the thing behind a death: the ability that did most of the
+    damage in its window, else the last blow, else admit the log named nothing."""
+    ev = death["evidence"]
+    return ev.get("dominant_ability") or ev.get("killing_blow") or UNKNOWN_CAUSE
+
+
 def digest(file: str, enc: dict, report: dict, date: Optional[str] = None) -> dict:
     """One pull, reduced to what pattern-finding needs."""
     deaths = []
@@ -76,7 +83,7 @@ def digest(file: str, enc: dict, report: dict, date: Optional[str] = None) -> di
         deaths.append({
             "v": d["victim"], "t": d["t"], "cls": d["class"], "cons": d.get("consequence"),
             "verdict": d["verdict"]["kind"], "margin": d["verdict"].get("margin"),
-            "cause": ev.get("dominant_ability") or ev.get("killing_blow") or UNKNOWN_CAUSE,
+            "cause": cause_of(d),
             "blow": ev.get("killing_blow"), "misleading": bool(ev.get("killing_blow_is_misleading")),
             "unused": unused, "has_tools": bool(tools), "ac": (tools.get("class") or {}).get("advanced_class"),
         })
@@ -283,6 +290,41 @@ def boss_patterns(digests: List[dict], boss: str, min_wipes: int = MIN_WIPES) ->
                  "defensive was owned and off cooldown, not necessarily one that should "
                  "have been pressed."),
     }
+
+
+def match_pull(digests: List[dict], boss: str, report: dict, min_wipes: int = MIN_WIPES) -> List[dict]:
+    """Which of this boss's recurring patterns THIS pull is an instance of.
+
+    Returns structured items (kind: first_cause | player | tool), each with the
+    counts and denominators behind it, for the review screen to word. Empty
+    when the boss has too few wipes, or nothing in this pull is a pattern."""
+    bp = boss_patterns(digests, boss, min_wipes) if digests else None
+    if not bp:
+        return []
+    decisive = [d for d in report["deaths"] if d.get("consequence") in DECISIVE]
+    out: List[dict] = []
+    first = next((d for d in decisive if d["consequence"] == "first"), None)
+    if first:
+        cause = cause_of(first)
+        c = next((c for c in bp["causes"] if c["ability"] == cause and c["first_deaths"] >= MIN_COUNT), None)
+        if c:
+            out.append({"kind": "first_cause", "ability": cause, "first_deaths": c["first_deaths"],
+                        "of_wipes": bp["wipes"], "share": c["share_of_first_deaths"]})
+    seen = set()
+    for d in decisive:
+        p = next((p for p in bp["players"] if p["player"] == d["victim"]), None)
+        if p and p["player"] not in seen:
+            seen.add(p["player"])
+            out.append({"kind": "player", "player": p["player"], "died": p["wipes_died_decisively"],
+                        "attended": p["wipes_attended"], "rate": p["rate"], "raid_rate": bp["raid_rate"],
+                        "cause": p["top_cause"], "cause_deaths": p["top_cause_deaths"]})
+    unused_now = {(d["victim"], tool) for d in decisive
+                  for tool in ((d.get("tools") or {}).get("available_unused") or [])}
+    for u in bp["unused_tools"]:
+        if (u["player"], u["tool"]) in unused_now:
+            out.append({"kind": "tool", "player": u["player"], "tool": u["tool"],
+                        "unused": u["decisive_deaths_unused"], "of": u["of_decisive_deaths"]})
+    return out
 
 
 def all_patterns(digests: List[dict], min_wipes: int = MIN_WIPES) -> List[dict]:
