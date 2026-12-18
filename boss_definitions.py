@@ -312,6 +312,12 @@ class Condition:
                     key = name
                 else:
                     continue
+                # id(self): each condition keeps its own record, as hp_below
+                # and counter_reaches do. One shared set let the first
+                # condition to see an NPC use it up, so a phase and its
+                # "first cast" timers (or any two timers) waiting on the same
+                # NPC left all but one silent for the whole pull.
+                key = (id(self), key)
                 if key not in ctx.seen_entities:
                     if commit:
                         ctx.seen_entities.add(key)
