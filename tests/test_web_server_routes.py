@@ -1451,3 +1451,53 @@ class TestWipeBannerRoutes:
         _add_pull(tracker, log_path=str(sample), start_line=1, end_line=7)
         _, rv = _get_status(base, "/api/history/1/review?anonymize=1")
         assert rv == {"headline": "cached"} and seen == [(1, 7, True)]
+
+
+class TestPatternsRoute:
+    @pytest.fixture
+    def indexed(self, env, monkeypatch):
+        idx = json.loads(json.dumps(_FAKE_INDEX))
+        from web_server_helpers import CorpusState as _CS
+        monkeypatch.setattr(_CS, "index", lambda self: idx)
+        return env[0]
+
+    def _digests(self, monkeypatch, digests):
+        from web_server_helpers import CorpusState as _CS
+        monkeypatch.setattr(_CS, "digests", lambda self: digests)
+
+    def _wipes(self, n, boss="Test Boss"):
+        from test_review import digests
+        return digests(n, boss)
+
+    def test_boss_id_is_required_and_the_index_must_be_built(self, env):
+        base, *_ = env
+        assert _get_status(base, "/api/corpus/patterns")[0] == 400
+        status, body = _get_status(base, "/api/corpus/patterns?boss_id=tb")
+        assert status == 200 and body == {"built": False}
+
+    def test_unknown_boss_is_404(self, indexed):
+        assert _get_status(indexed, "/api/corpus/patterns?boss_id=nope")[0] == 404
+
+    def test_digests_not_built_yet_says_so(self, indexed, monkeypatch):
+        self._digests(monkeypatch, None)
+        _, body = _get_status(indexed, "/api/corpus/patterns?boss_id=tb")
+        assert body == {"built": True, "ready": False, "boss": "Test Boss"}
+
+    def test_too_few_wipes_reports_the_count_and_no_patterns(self, indexed, monkeypatch):
+        self._digests(monkeypatch, self._wipes(3))
+        _, body = _get_status(indexed, "/api/corpus/patterns?boss_id=tb")
+        assert body["ready"] is True and body["patterns"] is None and body["wipes"] == 3 and body["min_wipes"] == 6
+
+    def test_enough_wipes_returns_the_report(self, indexed, monkeypatch):
+        self._digests(monkeypatch, self._wipes(10))
+        _, body = _get_status(indexed, "/api/corpus/patterns?boss_id=tb")
+        p = body["patterns"]
+        assert body["wipes"] == 10 and p["boss"] == "Test Boss" and p["wipes"] == 10
+        assert p["causes"][0]["ability"] == "Slam" and p["causes"][0]["pulls_affected"] == 10
+        assert p["players"][0]["player"] == "Ana"
+
+    def test_anonymize_hides_names_in_the_report(self, indexed, monkeypatch):
+        self._digests(monkeypatch, self._wipes(10))
+        _, body = _get_status(indexed, "/api/corpus/patterns?boss_id=tb&anonymize=1")
+        assert body["patterns"]["players"][0]["player"] == "Player 1"
+        assert "Ana" not in json.dumps(body["patterns"]["players"] + body["patterns"]["unused_tools"])

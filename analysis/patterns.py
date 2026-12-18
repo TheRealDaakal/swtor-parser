@@ -327,6 +327,16 @@ def match_pull(digests: List[dict], boss: str, report: dict, min_wipes: int = MI
     return out
 
 
+def alias_report(report: dict, alias) -> dict:
+    """A copy of a boss_patterns report with every player name passed through
+    `alias` (e.g. review.Aliaser), for sharing. Numbered in the order the
+    names appear: the players standing out most come first."""
+    out = dict(report)
+    out["players"] = [dict(p, player=alias(p["player"])) for p in report["players"]]
+    out["unused_tools"] = [dict(u, player=alias(u["player"])) for u in report["unused_tools"]]
+    return out
+
+
 def all_patterns(digests: List[dict], min_wipes: int = MIN_WIPES) -> List[dict]:
     """boss_patterns for every boss with enough wipes, most-wiped first."""
     by = Counter(p["boss"] for p in digests if p["outcome"] == "wipe")

@@ -1981,10 +1981,82 @@ async function ddLoadBosses() {
   }
 }
 
+// What keeps happening on one boss, across every logged wipe (analysis/patterns.py).
+// Counts only, each against its denominator; the server decides what is worth listing.
+const pct = x => `${Math.round(x * 100)}%`;
+const EVIDENCE_LABELS = { seen_cast: 'seen casting it', class_common: 'typical of the class' };
+
+function patternsTable(head, rows) {
+  return `<div class="tw"><table><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td${i === 0 ? ' class="name"' : ''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+
+function renderPatternsInto(box, res, reload) {
+  const panel = $('#dd-patterns-panel');
+  if (!res.built) { panel.style.display = 'none'; return; }
+  panel.style.display = '';
+  const title = `Recurring on ${esc(res.boss || 'this boss')}`;
+  $('#dd-patterns-title').innerHTML = title;
+  if (!res.ready) {
+    box.innerHTML = '<div class="rv-hint">Press Rebuild index to work out what keeps happening. The first time takes a few minutes.</div>';
+    return;
+  }
+  const p = res.patterns;
+  if (!p) {
+    box.innerHTML = `<div class="rv-hint">Not enough wipes to say anything yet: ${res.wipes} with deaths logged, and patterns need at least ${res.min_wipes}.</div>`;
+    return;
+  }
+  const anon = localStorage.getItem(REVIEW_ANON_KEY) === '1';
+  // Collapsed by default (it is long, and the pull list is what this view is for), so the
+  // heading carries the single most useful line.
+  const top = p.causes.reduce((best, c) => (!best || c.first_deaths > best.first_deaths) ? c : best, null);
+  if (top && top.first_deaths > 0) $('#dd-patterns-title').innerHTML = `${title}<span class="dim">${esc(top.ability)} is the first death in ${
+    top.first_deaths} of ${top.of_wipes} wipes (${pct(top.share_of_first_deaths)})</span>`;
+  let html = `<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
+      <span class="sub">${p.wipes} wipes and ${p.kills} kills logged.</span>
+      <label class="rv-anon" style="margin-left:auto"><input type="checkbox" ${anon ? 'checked' : ''}> hide names</label></div>`;
+  if (p.causes.length) html += `<h3 class="rv-sec">What keeps killing the raid</h3>` + patternsTable(
+    ['Ability', 'Decisive deaths', 'Wipes affected', 'First death in', 'Usually'],
+    p.causes.map(c => [esc(c.ability), c.decisive_deaths, `${c.pulls_affected} / ${c.of_wipes}`,
+      `${c.first_deaths} (${pct(c.share_of_first_deaths)})`, `~${Math.round(c.median_secs_into_pull)} s in`]));
+  if (p.hot_windows.length) html += `<h3 class="rv-sec">Moments where first deaths pile up</h3><ul class="rv-list">${
+    p.hot_windows.map(h => `<li>${h.from_secs} to ${h.to_secs} s: ${h.first_deaths} first deaths (${pct(h.share_of_first_deaths)}), mostly ${esc(h.top_cause)} (${h.top_cause_deaths}).</li>`).join('')}</ul>`;
+  if (p.players.length) html += `<h3 class="rv-sec">Dying decisively more than the raid</h3>
+    <div class="rv-hint">A typical raider dies decisively in ${pct(p.raid_rate)} of the wipes they attend.</div>` + patternsTable(
+    ['Player', 'Wipes', 'Rate', 'Died first', 'Most often to'],
+    p.players.map(x => [esc(x.player), `${x.wipes_died_decisively} / ${x.wipes_attended}`, pct(x.rate), x.first_deaths,
+      x.top_cause ? `${esc(x.top_cause)} (${x.top_cause_deaths})` : '&mdash;']));
+  if (p.unused_tools.length) html += `<h3 class="rv-sec">Owned, available and unused</h3>
+    <div class="rv-hint">Per the log, at the last realistic moment before a decisive death. Not a judgement that it should have been used.</div>` + patternsTable(
+    ['Player', 'Defensive', 'Decisive deaths', 'Evidence'],
+    p.unused_tools.map(u => [esc(u.player), esc(u.tool), `${u.decisive_deaths_unused} / ${u.of_decisive_deaths}`,
+      Object.entries(u.evidence).map(([k, n]) => `${esc(EVIDENCE_LABELS[k] || k)} ${n}`).join(', ')]));
+  if (!p.causes.length && !p.players.length && !p.unused_tools.length && !p.hot_windows.length)
+    html += '<div class="rv-hint">Nothing recurs often enough to list yet.</div>';
+  html += `<div class="rv-foot" style="margin-top:10px">${esc(p.note)}</div>`;
+  box.innerHTML = html;
+  $('input[type=checkbox]', box).addEventListener('change', e => {
+    localStorage.setItem(REVIEW_ANON_KEY, e.target.checked ? '1' : '0');
+    reload();
+  });
+}
+
+async function loadPatterns(bossId) {
+  const box = $('#dd-patterns-box');
+  const anon = localStorage.getItem(REVIEW_ANON_KEY) === '1';
+  try {
+    const res = await api(`/api/corpus/patterns?boss_id=${encodeURIComponent(bossId)}${anon ? '&anonymize=1' : ''}`);
+    if (bossId !== ddBossId) return;                 // a different boss was picked while this loaded
+    if (res.error) { $('#dd-patterns-panel').style.display = 'none'; return; }
+    renderPatternsInto(box, res, () => loadPatterns(bossId));
+  } catch { $('#dd-patterns-panel').style.display = 'none'; }
+}
+
 async function ddSelectBoss(bossId, tr) {
   ddBossId = bossId;
   $$('#dd-bosses tbody tr').forEach(r => r.classList.toggle('selected', r === tr));
   $('#dd-detail-panel').style.display = 'none';
+  loadPatterns(bossId);
 
   const res = await api(`/api/corpus/pulls?boss_id=${encodeURIComponent(bossId)}`);
   const pulls = res.pulls || [];

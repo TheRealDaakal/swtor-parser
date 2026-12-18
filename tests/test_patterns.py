@@ -248,3 +248,26 @@ class TestDigestAndCache:
             {"version": patterns.DIGEST_VERSION, "files": {"a": {"key": "1", "pulls": wipes(2, lambda i: [death("Ana", 5)])}}}))
         assert patterns.main([]) == 1
         assert "Not enough wipes" in capsys.readouterr().out
+
+
+class TestAliasReport:
+    def report(self):
+        def make(i):
+            return [death("Ana", 60, "first", "Slam", unused=[("Deflection", "seen_cast")]),
+                    death("Bo", 70, "chain", "Slam") if i < 2 else death("Cy", 75, "cascade")]
+        return boss_patterns(wipes(10, make), "Brontes")
+
+    def test_players_and_tool_owners_are_renamed_in_order_of_appearance(self):
+        from analysis.review import Aliaser
+        r = self.report()
+        a = patterns.alias_report(r, Aliaser())
+        assert [p["player"] for p in a["players"]] == ["Player 1"]            # Ana: the only one listed
+        assert a["unused_tools"][0]["player"] == "Player 1" and a["unused_tools"][0]["tool"] == "Deflection"
+
+    def test_nothing_else_changes_and_the_original_is_untouched(self):
+        from analysis.review import Aliaser
+        r = self.report()
+        a = patterns.alias_report(r, Aliaser())
+        assert a["causes"] == r["causes"] and a["hot_windows"] == r["hot_windows"] and a["wipes"] == r["wipes"]
+        assert r["players"][0]["player"] == "Ana"
+        assert "Ana" not in json.dumps({k: v for k, v in a.items() if k in ("players", "unused_tools")})
