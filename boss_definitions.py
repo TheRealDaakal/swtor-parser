@@ -15,7 +15,11 @@ counter increments -- is expressed as a `Condition`. A Condition can be:
   {"type": "effect_applied", "keyword": "X", "target": "local_player"}
   {"type": "effect_removed", "keyword": "X"}
   {"type": "npc_appears", "selector": ["Entity Name"]}
-  {"type": "entity_death", "selector": ["Entity Name"]}
+  {"type": "entity_death", "selector": ["Entity Name", 3025258999185408]}
+
+For npc_appears / entity_death a selector entry that is a number (or an
+all-digit string) is an NPC *type id*, the `{...}` id in the log's entity
+bracket, not a display name. BARAS writes most of its selectors that way.
   {"type": "timer_expires", "timer_id": "some_timer_id"}
   {"type": "timer_started", "timer_id": "some_timer_id"}
   {"type": "timer_time_remaining", "timer_id": "x", "operator": "gte", "value": 9.0}
@@ -151,6 +155,9 @@ class Condition:
     keyword: Optional[str] = None
     target: Optional[str] = None
     selector: List[str] = field(default_factory=list)
+    # npc_appears / entity_death only: NPC type ids from a numeric selector
+    # (see _split_selector). Matched against the event's source/target npc id.
+    selector_npc_ids: List[str] = field(default_factory=list)
     timer_id: Optional[str] = None
     phase_id: Optional[str] = None
     phase_ids: List[str] = field(default_factory=list)
@@ -294,15 +301,28 @@ class Condition:
             return (self.keyword or "").lower() in (event.effect_name or "").lower()
 
         if self.type == "npc_appears":
-            for name in (event.source, event.target):
-                if name and name in self.selector and name not in ctx.seen_entities:
+            for name, npc_id in ((event.source, event.source_npc_id),
+                                 (event.target, event.target_npc_id)):
+                # By id when the selector lists one, else by name. The seen
+                # key differs so an id and a name can't shadow each other;
+                # either way it is once per kind of NPC, like the name form.
+                if npc_id and npc_id in self.selector_npc_ids:
+                    key = f"npc:{npc_id}"
+                elif name and name in self.selector:
+                    key = name
+                else:
+                    continue
+                if key not in ctx.seen_entities:
                     if commit:
-                        ctx.seen_entities.add(name)
+                        ctx.seen_entities.add(key)
                     return True
             return False
 
         if self.type == "entity_death":
-            return event.is_death and event.target in self.selector
+            if not event.is_death:
+                return False
+            return (event.target in self.selector
+                    or bool(event.target_npc_id and event.target_npc_id in self.selector_npc_ids))
 
         if self.type == "timer_expires":
             return self.timer_id in ctx.recently_expired_timer_ids
@@ -409,15 +429,37 @@ def _evaluate_and_commit(
     return True
 
 
+def _split_selector(cond_type: str, selector) -> tuple:
+    """(names, npc_type_ids). Only npc_appears / entity_death understand NPC
+    ids; for every other condition type the selector is passed through
+    untouched, as before. A numeric entry used to sit in the name list, where
+    it could never equal an entity name, so 33 selectors across 10 bundled
+    bosses silently never matched."""
+    selector = list(selector or [])
+    if cond_type not in ("npc_appears", "entity_death"):
+        return selector, []
+    names, ids = [], []
+    for entry in selector:
+        if isinstance(entry, int) and not isinstance(entry, bool):
+            ids.append(str(entry))
+        elif isinstance(entry, str) and entry.isdigit():
+            ids.append(entry)
+        else:
+            names.append(entry)
+    return names, ids
+
+
 def _load_condition(data: Optional[dict]) -> Optional[Condition]:
     if not data:
         return None
+    names, npc_ids = _split_selector(data.get("type", ""), data.get("selector", []))
     return Condition(
         type=data.get("type", ""),
         percent=data.get("percent"),
         keyword=data.get("keyword"),
         target=data.get("target"),
-        selector=data.get("selector", []),
+        selector=names,
+        selector_npc_ids=npc_ids,
         timer_id=data.get("timer_id"),
         phase_id=data.get("phase_id"),
         phase_ids=data.get("phase_ids", []),
@@ -471,6 +513,16 @@ def _load_mitigation(kinds, cond_type: str) -> List[str]:
     if kinds and cond_type != "damage_taken":
         raise ValueError("mitigation only applies to damage_taken conditions")
     return kinds
+
+
+def _starts_on_combat_start(cond: Condition) -> bool:
+    """True when `cond` is combat_start, or an any_of that includes it. An
+    all_of / not is deliberately not counted: those aren't "starts the fight"."""
+    if cond.type == "combat_start":
+        return True
+    if cond.type == "any_of":
+        return any(c is not None and _starts_on_combat_start(c) for c in cond.conditions)
+    return False
 
 
 @dataclass
@@ -706,6 +758,20 @@ class BossDefinition:
 
     def first_phase(self) -> Optional[BossPhase]:
         return self.phases[0] if self.phases else None
+
+    def initial_phase(self, difficulty: Optional[str] = None) -> Optional[BossPhase]:
+        """The phase a fight opens in. A phase whose start trigger is
+        combat_start IS the opening phase (that is how BARAS writes it), even
+        when other phases were merged in ahead of it: the first listed phase
+        used to win, which started Dread Council in its phase-2 transition and
+        the Terror From Beyond in its second phase. With no combat_start phase
+        the first listed phase is the opening one, as before."""
+        for phase in self.phases:
+            if (phase.start_trigger is not None
+                    and _starts_on_combat_start(phase.start_trigger)
+                    and phase.applies_to_difficulty(difficulty)):
+                return phase
+        return self.first_phase()
 
     def phase_by_id(self, phase_id: Optional[str]) -> Optional[BossPhase]:
         for p in self.phases:

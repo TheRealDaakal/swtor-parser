@@ -1582,7 +1582,7 @@ function renderCondField(path, cond, field) {
     <input type="number" step="0.1" value="${v('percent') ?? ''}" data-path="${path}.percent" data-num="1"></label>`;
   if (field === 'keyword') return `<label class="fld"><span>Keyword (substring match)</span>
     <input value="${esc(v('keyword') ?? '')}" data-path="${path}.keyword"></label>`;
-  if (field === 'selector') return `<label class="fld"><span>Selector (names, comma-sep; blank = boss's own names)</span>
+  if (field === 'selector') return `<label class="fld"><span>Selector (names, comma-sep; blank = boss's own names. For npc_appears / entity_death a number is an NPC id)</span>
     <input value="${esc((v('selector') || []).join(', '))}" data-path="${path}.selector" data-list="1"></label>`;
   if (field === 'timer_id') return `<label class="fld"><span>Timer ID</span>
     <input value="${esc(v('timer_id') ?? '')}" data-path="${path}.timer_id"></label>`;
