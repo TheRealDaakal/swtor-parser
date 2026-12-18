@@ -270,7 +270,7 @@
     {
       "id": "tfb_tunneling_slam",
       "label": "Tunneling Slam",
-      "duration_seconds": 10.5,
+      "duration_seconds": 10.8,
       "trigger": {
         "type": "ability_cast",
         "keyword": "Slam",
@@ -314,7 +314,7 @@
     {
       "id": "the_terror_from_beyond_1st_adds",
       "label": "Adds",
-      "duration_seconds": 15.0,
+      "duration_seconds": 15.6,
       "trigger": {
         "type": "timer_expires",
         "timer_id": "tfb_tunneling_slam_first"
@@ -342,7 +342,7 @@
     {
       "id": "tfb_adds",
       "label": "Adds",
-      "duration_seconds": 30.0,
+      "duration_seconds": 31.0,
       "trigger": {
         "type": "ability_cast",
         "ability_ids": [
@@ -470,7 +470,7 @@
     {
       "id": "the_terror_from_beyond_bspwn",
       "label": "Hypergate Beacon",
-      "duration_seconds": 26.0,
+      "duration_seconds": 28.7,
       "trigger": {
         "type": "phase_entered",
         "phase_id": "tfb_phase1"
