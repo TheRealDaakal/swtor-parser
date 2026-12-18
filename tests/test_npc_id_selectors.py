@@ -310,4 +310,6 @@ class TestTerrorFromBeyondOnRealShapedEvents:
             f"[00:00:34.700] [{self.TENT_A}|(0,0,0,0)|(100/100)] [=] [ {{3025916129181696}}] "
             f"[Event {{1}}: AbilityActivate {{2}}]", line_number=1)
         self._feed(state, engine, cast)
-        assert any(t.label == "Adds" and t.duration_seconds == 30.0 for t in engine.active)
+        # 31.0 s: measured over 31 real Master pulls, the next Adds cast came a
+        # median 31.0 s after the last (the definition used to say 30).
+        assert any(t.label == "Adds" and t.duration_seconds == 31.0 for t in engine.active)
