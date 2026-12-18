@@ -159,6 +159,10 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
     # One per server, so the index is loaded once and shared across
     # requests rather than re-read from disk on every poll.
     corpus_state = CorpusState()
+    # Has each live wipe's review ready before anyone asks for it (the banner).
+    from wipe_watch import WipeWatcher, make_analyser
+    wipe_watcher = WipeWatcher(tracker, make_analyser(
+        lambda: boss_state.definitions if boss_state else None, corpus_state.digests))
     from parsely_upload import BulkUploadState
     bulk_upload = BulkUploadState()
 
@@ -232,7 +236,9 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                 return self._static(SHARED_CSS, "text/css; charset=utf-8")
 
             if u.path == "/api/live":
-                return self._json(build_live_snapshot(tracker, timer_engine, boss_state, taunt_tracker, status))
+                snap = build_live_snapshot(tracker, timer_engine, boss_state, taunt_tracker, status)
+                snap["wipe"] = wipe_watcher.poll()
+                return self._json(snap)
 
             if u.path == "/api/update":
                 # update_holder.result is set once, in the background, by
@@ -433,14 +439,18 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                     elif parts[3] == "burndown":
                         return self._json(_burndown_overlay(tracker, idx))
                     elif parts[3] == "review":
+                        anonymize = parse_qs(u.query).get("anonymize", [""])[0] == "1"
+                        ready = wipe_watcher.cached_review(encounter.log_path, encounter.start_line,
+                                                           encounter.end_line, anonymize)
+                        if ready is not None:
+                            return self._json(ready)
                         from analysis import fight_summary
                         defs = boss_state.definitions if boss_state else None
                         fs = fight_summary.build_fight_summary(
                             encounter.log_path, encounter.start_line, encounter.end_line, defs)
                         return self._json(_review_json(
                             encounter.log_path, encounter.start_line, encounter.end_line,
-                            fs.get("outcome"), fs.get("boss_name"), corpus_state.digests(),
-                            parse_qs(u.query).get("anonymize", [""])[0] == "1"))
+                            fs.get("outcome"), fs.get("boss_name"), corpus_state.digests(), anonymize))
                     elif parts[3] == "log":
                         from analysis import log_view
                         qs = parse_qs(u.query)

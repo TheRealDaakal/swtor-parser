@@ -219,6 +219,27 @@ function renderTaunts(taunts) {
     </div>`);
 }
 
+// Shown on every tab, not just Live: you are as likely to be on History when the
+// raid wipes. Everything in it comes finished from the server; the click opens the
+// review that wipe_watch.py already computed, so it is there at once.
+const REVIEW_ANON_KEY = 'dps.review.anonymize';   // shared with the review panel's "hide names"
+let wipeBannerPull = null;
+const wipeDismissed = () => sessionStorage.getItem('dps.wipe.dismissed');
+function renderWipeBanner(w) {
+  const banner = $('#wipe-banner');
+  const id = w ? w.key.join('|') : null;
+  if (!w || wipeDismissed() === id) { banner.style.display = 'none'; wipeBannerPull = null; return; }
+  const anon = localStorage.getItem(REVIEW_ANON_KEY) === '1';
+  $('#wipe-banner-text').textContent = `${w.boss}: ${anon ? w.headline_anon : w.headline}`;
+  wipeBannerPull = { pull: w.pull, id };
+  banner.style.display = '';
+}
+$('#wipe-banner-open').addEventListener('click', () => { if (wipeBannerPull) openPull(wipeBannerPull.pull); });
+$('#wipe-banner-dismiss').addEventListener('click', () => {
+  if (wipeBannerPull) sessionStorage.setItem('dps.wipe.dismissed', wipeBannerPull.id);
+  $('#wipe-banner').style.display = 'none';
+});
+
 async function pollLive() {
   try {
     const snap = await fetch('/api/live', { cache: 'no-store' }).then(r => r.json());
@@ -231,6 +252,7 @@ async function pollLive() {
     renderTimerList('cooldowns', snap.cooldowns);
     renderDotsHots(snap.dots_hots);
     renderTaunts(snap.taunts);
+    renderWipeBanner(snap.wipe);
   } catch (e) {
     $('#boss-status').textContent = 'disconnected — retrying…';
   } finally {
@@ -753,7 +775,6 @@ function timelineChart(box, summaryEl, tl, totalDuration) {
    a fixed page section. */
 // ------------------------------------------------- post-wipe review
 // All wording comes finished from analysis/review.py; this only lays it out.
-const REVIEW_ANON_KEY = 'dps.review.anonymize';
 const REVIEW_COLOURS = { first: 'var(--critical)', chain: 'var(--serious)', contributing: 'var(--serious)',
   cascade: 'var(--ink-muted)', survived_pull: 'var(--ink-muted)', post_kill: 'var(--ink-muted)' };
 

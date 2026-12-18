@@ -1433,3 +1433,21 @@ class TestReviewRoutes:
             time.sleep(0.05)
         assert calls == [fake]
         assert st["built"] is True and "digests failed" in (st["error"] or "")
+
+
+class TestWipeBannerRoutes:
+    def test_live_carries_a_wipe_field_that_is_none_by_default(self, env):
+        base, *_ = env
+        status, body = _get_status(base, "/api/live")
+        assert status == 200 and body["wipe"] is None
+
+    def test_a_pull_the_watcher_already_reviewed_is_served_from_its_cache(self, env, monkeypatch, tmp_path):
+        base, tracker, *_ = env
+        from wipe_watch import WipeWatcher
+        seen = []
+        monkeypatch.setattr(WipeWatcher, "cached_review",
+                            lambda self, path, s, e, anon: seen.append((s, e, anon)) or {"headline": "cached"})
+        sample = _write_sample_log(tmp_path)
+        _add_pull(tracker, log_path=str(sample), start_line=1, end_line=7)
+        _, rv = _get_status(base, "/api/history/1/review?anonymize=1")
+        assert rv == {"headline": "cached"} and seen == [(1, 7, True)]
