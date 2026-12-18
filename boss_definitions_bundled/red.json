@@ -115,7 +115,7 @@
     },
     {
       "label": "Hydrochloric Pool",
-      "duration_seconds": 47.0,
+      "duration_seconds": 47.9,
       "trigger": {
         "type": "ability_cast",
         "keyword": "Hydrochloric Pool"
@@ -135,7 +135,7 @@
     },
     {
       "label": "Acidic Jet",
-      "duration_seconds": 30.0,
+      "duration_seconds": 28.7,
       "trigger": {
         "type": "ability_cast",
         "keyword": "Acidic Jet"
