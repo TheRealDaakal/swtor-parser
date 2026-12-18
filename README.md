@@ -1,8 +1,12 @@
 # DPS — Dynamic Parse System
 
-A lightweight, BARAS-style desktop combat log parser for SWTOR. Watches your
-CombatLogs folder live and shows DPS, HPS, damage taken, and deaths per
-player in an always-on-top window while you raid.
+A desktop combat log parser for SWTOR built around one question: **why did
+you live or die?** After a wipe it tells you who died first, which deaths
+actually decided the pull, and whether a defensive or other window was still
+open. Across your whole log history it shows what keeps killing the raid. It
+also does the live part you would expect: it watches your CombatLogs folder
+and shows DPS, HPS, damage taken and deaths per player in an always-on-top
+window while you raid, with boss timers and overlays.
 
 ## Is this safe to use?
 
@@ -129,6 +133,54 @@ Pushing a `v*` tag (e.g. `git tag v0.2.0 && git push origin v0.2.0`) runs
 CI machine and publishes it as a GitHub Release automatically -- the manual
 steps above are for local dev builds, not how actual releases get cut.
 
+## Why you lived or died
+
+This is the centre of the app. Death is the event; survival is the question.
+Most parsers stop at "you died at 3:25 to Swipe". This goes on to ask whether
+that death was avoidable, what the last realistic window was, which of your
+tools were available, and whether the same thing keeps happening.
+
+**After a wipe**
+- A **review panel** sits at the top of every pull, in Deep Dive and in the
+  History view. It names who died first, shows a strip of the deaths that
+  decided the pull (and which were just the raid falling over afterwards), and
+  gives each decisive death a verdict: *Savable*, *Near miss*, *Needed
+  foresight*, *Window closed*, *No realistic window* or *Not enough data*. Each
+  verdict says how much of the damage still to come would have had to be
+  avoided for the player to live, so you can check it by hand.
+- A **wipe banner** appears across the whole app when your raid wipes, with
+  the headline and a **See why** link. It clears when you start the next pull.
+  Wipes only: a kill, a reset or an imported log never triggers it.
+- A **hide names** toggle swaps real names for *Player 1, Player 2, …*, for
+  sharing a screenshot.
+
+**Across pulls**
+- A collapsed **Recurring** panel on each boss in Deep Dive: what keeps
+  killing the raid, the moments in the fight where first deaths pile up, who
+  dies decisively more than the raid's own rate, and which defensives a player
+  owned but had not used at the last viable moment. Every line carries its
+  denominator ("first death in 35 of 154 wipes"), and a boss needs at least 6
+  wipes before it says anything at all.
+
+**What it will not do**
+- The log records what happened, never what would have happened, and it holds
+  no cooldown state. So nothing here is a verdict that someone should have
+  done something: the wording never says that. Everything is an estimate from
+  the damage, healing and HP the log does record, with its basis and a
+  confidence level shown.
+- "Owned" means seen casting the ability (this pull or anywhere in your
+  history), or common to that exact class and discipline, and each entry says
+  which. Gunslinger, Operative, Sage, Scoundrel, Sniper and Sorcerer
+  defensives are not tracked yet, so for those classes it says it cannot tell
+  what was available rather than guess.
+
+The engine is `analysis/survival.py` (the counterfactual and the verdicts),
+`analysis/loadouts.py` (which tools a player owns), `analysis/patterns.py`
+(recurring deaths across pulls) and `analysis/review.py` (the wording). The
+first index rebuild also builds the per-pull digests the Recurring panel
+reads; after that only new logs are processed. See
+[`analysis/README.md`](analysis/README.md).
+
 ## Corpus analytics (the part that isn't a BARAS clone)
 
 Inside the app this is the **Deep Dive** tab. The same analytics also still run
@@ -146,10 +198,9 @@ forensics that reconstruct what actually killed each player. See
 [`analysis/README.md`](analysis/README.md).
 
 This is the deliberate point of difference: BARAS and StarParse answer "what
-happened in this pull?" very well, and their data model is per-session. Over
-209 real log files (5.4M lines) this found 91 sessions, ~2,000 encounters and
-28 distinct bosses spanning two months — and surfaced three parser bugs that
-per-session testing had missed.
+happened in this pull?" very well, and their data model is per-session. On the
+author's own corpus (207 log files, 6,704 encounters, 94 distinct bosses) it
+has surfaced parser and boss-timer bugs that per-session testing had missed.
 
 ## What the app does (beyond the basics)
 
@@ -177,6 +228,8 @@ logs; none of it is copied from another parser.
   changed since you copied it.
 
 **After the raid**
+- The post-wipe review, wipe banner and per-boss Recurring panel described in
+  [Why you lived or died](#why-you-lived-or-died).
 - Pull detail and Deep Dive: death forensics (including fall damage), buff and
   debuff uptime with each player's **DPS with vs without** an effect, a boss
   **burndown** chart (boss HP over time, pull over pull), and a searchable
@@ -533,7 +586,7 @@ errors here are this project's own.
   stats, only events), so it can't be read automatically; every
   `is_affected_by_alacrity` flag was re-verified against BARAS's current
   source rather than guessed (see `dots_hots.py`'s module docstring).
-- Boss coverage: **164 definitions, 307 phases, 1,843 timers, 106 counters**
+- Boss coverage: **164 definitions, 305 phases, 1,843 timers, 106 counters**
   today. The original BARAS pass produced 63 definitions, 188 phases and
   944 timers, machine-translated from all 53 of BARAS's encounter files;
   flashpoints, Nathema, ORBS-sourced mechanics and Children of Nul came
@@ -545,6 +598,15 @@ errors here are this project's own.
   Terror From Beyond, Temple of Sacrifice, Eternity Vault, Explosive
   Conflict, Karagga's Palace, Monolith, Toborro's Courtyard, Propagator
   Core, The Eyeless.
+- How far the timers are *verified* varies, and it is worth knowing before you
+  trust one. Replaying real pulls through the real engine found that numeric
+  NPC-id selectors never matched and that four bosses opened in the wrong
+  phase; both are fixed. The Terror From Beyond's phase 1 is now checked
+  against 31 real Master pulls, but its phase 2 has no real pull to check
+  against, and a few phase-1 timings run 0.3 to 4 s off. Children of Nul has
+  not been checked against any real pull. Six bosses that use id selectors
+  (a_e_k, apex_vanguard, izax_k, nahut_k, revan, styrak_k) appear in none of
+  the author's logs, so they are covered by unit tests only.
 - Of the original 944 timers, 52 carried an inert
   `REPLACE_WITH_REAL_ABILITY_NAME_<id>` placeholder -- an ability whose name
   was in neither the log corpus nor BARAS's own name tables. Today exactly
@@ -596,6 +658,13 @@ errors here are this project's own.
   which happens on every log event and on the GUI's periodic refresh (every
   ~0.5s) — so chains fire within roughly half a second of the real expiry,
   not the exact instant.
+- The survival verdicts are estimates. The counterfactual ignores that
+  avoiding damage also changes threat and what the healers do next; it is a
+  yardstick, not a simulation. Deaths are ranked by consequence, so on a
+  wipe most of the later deaths are shown as the raid collapsing, not as
+  separate failures. Recurring patterns are only as good as the pulls
+  indexed: logs added later need an index rebuild (`python -m analysis.patterns
+  --rebuild`).
 - Local player detection is a best-effort heuristic (first player entity
   seen), same as BARAS's own approach — not guaranteed correct in every
   group composition.
