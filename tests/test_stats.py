@@ -585,3 +585,29 @@ class TestDisciplineTracking:
         p = PlayerStats.from_dict({"name": "Dps"})
         assert p.advanced_class is None
         assert p.discipline is None
+
+
+class TestFightStartedAfter:
+    """StatsTracker.fight_started_after: the wipe banner's 'the next pull is under way' signal."""
+
+    def _tracker_with(self, start_line, damage_done=0, damage_taken=0):
+        tracker = StatsTracker()
+        tracker.current.start_line = start_line
+        p = PlayerStats(name="X")
+        p.damage_done, p.damage_taken = damage_done, damage_taken
+        tracker.current.players["X"] = p
+        return tracker
+
+    def test_a_real_fight_at_a_later_line_counts(self):
+        assert self._tracker_with(300, damage_done=10).fight_started_after(200) is True
+        assert self._tracker_with(300, damage_taken=10).fight_started_after(200) is True
+
+    def test_standing_around_does_not(self):
+        assert self._tracker_with(300).fight_started_after(200) is False
+
+    def test_a_fight_that_began_at_or_before_the_line_does_not(self):
+        assert self._tracker_with(200, damage_done=10).fight_started_after(200) is False
+        assert self._tracker_with(150, damage_done=10).fight_started_after(200) is False
+
+    def test_nothing_in_progress(self):
+        assert StatsTracker().fight_started_after(0) is False

@@ -172,6 +172,14 @@ class StatsTracker:
         with self._lock:
             return self._display_encounter_unlocked()
 
+    def fight_started_after(self, line_number: int) -> bool:
+        """True once a real fight (damage dealt or taken) has begun in the live
+        encounter at a log line past `line_number` -- i.e. the next pull is under
+        way. Locked: feed() mutates the encounter's players on the reader thread."""
+        with self._lock:
+            cur = self.current
+            return cur.start_line is not None and cur.start_line > line_number and cur.is_real_fight()
+
     def snapshot(self):
         with self._lock:
             enc = self._display_encounter_unlocked()
