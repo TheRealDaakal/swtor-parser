@@ -30,16 +30,24 @@
   ],
   "phases": [
     {
-      "id": "tfb_phase2",
-      "name": "Grasping Tentacles (1st)"
-    },
-    {
       "id": "tfb_burn",
       "name": "Burn",
       "start_trigger": {
-        "type": "counter_reaches",
-        "counter_id": "grasping_death_count",
-        "value": 6
+        "type": "any_of",
+        "conditions": [
+          {
+            "type": "counter_reaches",
+            "counter_id": "grasping_death_count",
+            "value": 6
+          },
+          {
+            "type": "hp_below",
+            "percent": 15.0,
+            "selector": [
+              "Terror (P2)"
+            ]
+          }
+        ]
       }
     },
     {
@@ -91,17 +99,6 @@
             "type": "phase_entered",
             "phase_id": "the_terror_from_beyond_p2t"
           }
-        ]
-      }
-    },
-    {
-      "id": "tfb_burn",
-      "name": "Burn",
-      "start_trigger": {
-        "type": "hp_below",
-        "percent": 15.0,
-        "selector": [
-          "Terror (P2)"
         ]
       }
     },
@@ -349,7 +346,8 @@
       "trigger": {
         "type": "ability_cast",
         "ability_ids": [
-          "3025903244279808"
+          "3025903244279808",
+          "3025916129181696"
         ]
       },
       "cancel_trigger": {

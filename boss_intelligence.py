@@ -293,7 +293,7 @@ class BossEncounterState:
             self.active_boss = matched
             self._update_hp_and_target(event)  # active_boss was still None on this event's first call above
             self._init_counters()
-            first = matched.phases[0]
+            first = matched.initial_phase(self.difficulty)
             self.active_phase_id = first.id
             change = PhaseChange(matched.id, matched.name, first.id, first.name)
             self.history.append(change)

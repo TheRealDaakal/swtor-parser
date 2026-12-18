@@ -239,7 +239,8 @@ logs; none of it is copied from another parser.
   the rest of the fight once HP drops past it), `ability_cast`,
   `effect_applied`/`effect_removed` (optionally restricted to
   `"target": "local_player"` — best-effort guess at which entity is you,
-  same heuristic BARAS itself uses), `npc_appears`, `entity_death`,
+  same heuristic BARAS itself uses), `npc_appears`, `entity_death` (by name, or by NPC type id — the number in the
+  log's `{...}` bracket, which is how BARAS writes most of them),
   `counter_compare`/`counter_reaches`, `phase_ended`/`phase_entered`/
   `phase_active` (the last one gates a trigger to only fire from a specific
   current phase — useful when two phases share an unavoidably-guessed
