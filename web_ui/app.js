@@ -1789,6 +1789,8 @@ pollLive();
 let ddBossId = null;
 let ddPollTimer = null;
 
+let ddRenderedAt = null;     // built_at of the index the boss table was last drawn from
+
 async function loadDeepDive() {
   await ddRefreshStatus();
 }
@@ -1827,7 +1829,13 @@ async function ddRefreshStatus() {
     const when = st.built_at ? new Date(st.built_at * 1000).toLocaleString() : 'unknown';
     $('#dd-status').textContent =
       `${fmt(st.encounters)} pulls across ${fmt(st.sessions)} sessions · built ${when}`;
+    // refreshActiveTab() calls this every TAB_POLL_MS. Re-rendering the boss
+    // table re-selects the open boss, which hides the pull detail the user is
+    // reading -- so it vanished within two seconds of opening. Only re-render
+    // when the index itself changed (a rebuild finished) or nothing is drawn yet.
+    if (st.built_at === ddRenderedAt && $('#dd-bosses tbody').children.length) return;
     await ddLoadBosses();
+    ddRenderedAt = st.built_at;
   }
 }
 
