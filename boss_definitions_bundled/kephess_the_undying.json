@@ -2,7 +2,7 @@
   "id": "kephess_the_undying",
   "name": "Kephess",
   "boss_names": [
-    "Kephess"
+    "Kephess the Undying"
   ],
   "boss_npc_ids": [
     "2831409945247744",
@@ -23,7 +23,7 @@
         "type": "hp_below",
         "percent": 50.0,
         "selector": [
-          "Kephess"
+          "Kephess the Undying"
         ]
       }
     },
@@ -34,7 +34,7 @@
         "type": "hp_below",
         "percent": 10.0,
         "selector": [
-          "Kephess"
+          "Kephess the Undying"
         ]
       }
     }
