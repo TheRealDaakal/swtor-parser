@@ -65,7 +65,7 @@
     {
       "id": "force_experiment_force_infused_clap",
       "label": "Force Infused Clap",
-      "duration_seconds": 11.0,
+      "duration_seconds": 11.8,
       "trigger": {
         "type": "ability_cast",
         "ability_ids": [
@@ -86,7 +86,7 @@
     {
       "id": "force_experiment_crush",
       "label": "Crush",
-      "duration_seconds": 18.5,
+      "duration_seconds": 21.6,
       "trigger": {
         "type": "any_of",
         "conditions": [
@@ -127,7 +127,7 @@
     {
       "id": "force_experiment_implant_malfunction",
       "label": "Implant Malfunction",
-      "duration_seconds": 20.0,
+      "duration_seconds": 21.5,
       "trigger": {
         "type": "ability_cast",
         "ability_ids": [
@@ -161,7 +161,7 @@
     {
       "id": "force_experiment_force_infused_clap_after_food",
       "label": "Force Infused Clap",
-      "duration_seconds": 3.0,
+      "duration_seconds": 3.7,
       "trigger": {
         "type": "ability_cast",
         "ability_ids": [
@@ -189,7 +189,7 @@
     {
       "id": "force_experiment_crush_after_food",
       "label": "Crush",
-      "duration_seconds": 5.0,
+      "duration_seconds": 5.7,
       "trigger": {
         "type": "ability_cast",
         "ability_ids": [

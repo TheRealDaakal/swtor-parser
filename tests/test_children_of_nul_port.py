@@ -135,7 +135,9 @@ class TestKenoxOro:
     def test_split_forces_cast_starts_its_timers_even_from_an_add_or_the_boss(self):
         f = Fight("kenox_oro", KENOX)
         f.cast(SPLIT_FORCES)
-        assert f.running("kenox_oro_split_forces") > 35
+        # 23.8 s since the 2026-12-17 calibration (it was 40); anything over 20
+        # still means "started and counting from the cast".
+        assert f.running("kenox_oro_split_forces") > 20
         assert f.running("kenox_oro_deadly_dual_saber_throw") is not None
 
     def test_one_effect_landing_on_three_players_starts_one_timer_not_three(self):

@@ -158,7 +158,7 @@
     {
       "id": "kenox_oro_split_forces",
       "label": "Split Forces",
-      "duration_seconds": 40.0,
+      "duration_seconds": 23.8,
       "trigger": {
         "type": "ability_cast",
         "ability_ids": [
