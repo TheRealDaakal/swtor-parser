@@ -141,20 +141,26 @@ def prepare_update(zip_url: Optional[str], sha256_url: Optional[str] = None) -> 
 
 # %TEMP% (not the app's own dir) -- must survive the install dir being
 # renamed/replaced out from under it a moment later.
-_RELAUNCH_SCRIPT_TEMPLATE = r"""
+#
+# The paths arrive as environment variables, never as text in the script:
+# Windows PowerShell reads a script without a BOM in the old ANSI code page, so
+# C:\Users\José came out garbled, and a $ or ` in a folder name was taken as
+# code. Either way the app closed and never came back, without even a log.
+# Keep the script plain ASCII, and use -LiteralPath: [ ] are wildcards.
+_RELAUNCH_SCRIPT = r"""
 $ErrorActionPreference = "Stop"
-$targetPid = __PID__
-$installDir = "__INSTALL_DIR__"
-$stagedDir = "__STAGED_DIR__"
-$exeName = "__EXE_NAME__"
-$logPath = "__LOG_PATH__"
+$targetPid = [int]$env:DPS_UPDATE_PID
+$installDir = $env:DPS_UPDATE_INSTALL_DIR
+$stagedDir = $env:DPS_UPDATE_STAGED_DIR
+$exeName = $env:DPS_UPDATE_EXE_NAME
+$logPath = $env:DPS_UPDATE_LOG_PATH
 
 # Every failure path here used to be completely silent: output went to
 # DEVNULL and the catch block just `exit 1`d. Reported twice as "it closed
 # and never came back" with nothing to go on. Log every step so a failed
 # update can actually be diagnosed instead of guessed at.
 function Log($m) {
-    try { Add-Content -LiteralPath $logPath -Value "$(Get-Date -Format o)  $m" } catch { }
+    try { Add-Content -LiteralPath $logPath -Encoding UTF8 -Value "$(Get-Date -Format o)  $m" } catch { }
 }
 
 # Never stand inside the directory we're about to rename. stage_relaunch
@@ -188,7 +194,7 @@ while ((Get-Date) -lt $waitKids) {
     $holders = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
         $p = $null
         try { $p = $_.Path } catch { }
-        $p -and $p.StartsWith($installDir, [System.StringComparison]::OrdinalIgnoreCase)
+        $p -and $p.StartsWith($installDir + "\", [System.StringComparison]::OrdinalIgnoreCase)
     })
     if ($holders.Count -eq 0) { break }
     Log "still waiting on $($holders.Count) process(es) running from the install dir: $(($holders | Select-Object -Expand Name -Unique) -join ', ')"
@@ -196,7 +202,7 @@ while ((Get-Date) -lt $waitKids) {
 }
 
 $backup = "$installDir.old"
-if (Test-Path $backup) {
+if (Test-Path -LiteralPath $backup) {
     try { Remove-Item -LiteralPath $backup -Recurse -Force; Log "cleared previous .old backup" }
     catch { Log "could not clear previous .old backup: $_" }
 }
@@ -220,16 +226,17 @@ for ($i = 1; $i -le 10; $i++) {
     }
 }
 if (-not $swapped) {
-    Log "ABORT: could not move the old install aside; nothing changed"
-    exit 1
+    # Still relaunch below: an update that didn't happen is no reason to leave
+    # the user without a running app.
+    Log "NOT UPDATED: could not move the old install aside; nothing changed"
 }
 
-try {
+if ($swapped) { try {
     Move-Item -LiteralPath $stagedDir -Destination $installDir -ErrorAction Stop
     Log "new version moved into place"
 } catch {
     Log "FAILED to move the new version in: $_"
-    if (-not (Test-Path $installDir)) {
+    if (-not (Test-Path -LiteralPath $installDir)) {
         try {
             Rename-Item -LiteralPath $backup -NewName (Split-Path $installDir -Leaf) -ErrorAction Stop
             Log "restored the previous install"
@@ -240,7 +247,8 @@ try {
     }
     # Fall through: the previous version is back in place, so still
     # relaunch it rather than leaving the user with no running app.
-}
+    $swapped = $false
+} }
 
 # Deleting the backup is BEST EFFORT and must never be fatal. This line
 # used to sit inside the same try as the swap, so a locked leftover (AV
@@ -248,26 +256,30 @@ try {
 # succeeded -- and the catch, seeing $installDir present, skipped the
 # restore and exited without ever reaching Start-Process. The update
 # applied; the app just never came back.
-if (Test-Path $backup) {
+if ($swapped -and (Test-Path -LiteralPath $backup)) {
     try { Remove-Item -LiteralPath $backup -Recurse -Force; Log "removed .old backup" }
     catch { Log "left .old backup in place (still locked): $_" }
 }
 
 $exePath = Join-Path $installDir $exeName
-if (-not (Test-Path $exePath)) {
+if (-not (Test-Path -LiteralPath $exePath)) {
     Log "RELAUNCH SKIPPED: $exePath does not exist"
     exit 1
 }
 try {
     # -WorkingDirectory matters: the app resolves its own bundled data
-    # relative to where it starts.
-    Start-Process -FilePath $exePath -WorkingDirectory $installDir
+    # relative to where it starts. Not Start-Process, which treats both paths
+    # as wildcard patterns.
+    $start = New-Object System.Diagnostics.ProcessStartInfo $exePath
+    $start.WorkingDirectory = $installDir
+    $start.UseShellExecute = $true
+    [void][System.Diagnostics.Process]::Start($start)
     Log "relaunched $exePath"
 } catch {
     Log "RELAUNCH FAILED: $_"
     exit 1
 }
-Log "update complete"
+if ($swapped) { Log "update complete" } else { Log "previous version restarted" }
 """
 
 
@@ -281,18 +293,16 @@ def stage_relaunch(staged_app_dir: Path) -> None:
     Not gated on is_frozen() itself (prepare_update() already enforces
     that upstream, and this has no meaning to call standalone) -- but
     install_dir() below would be nonsense outside a frozen build regardless."""
-    target = install_dir()
-    exe_name = Path(sys.executable).name
-    script = (
-        _RELAUNCH_SCRIPT_TEMPLATE
-        .replace("__PID__", str(os.getpid()))
-        .replace("__INSTALL_DIR__", str(target))
-        .replace("__STAGED_DIR__", str(staged_app_dir))
-        .replace("__EXE_NAME__", exe_name)
-        .replace("__LOG_PATH__", str(update_log_path()))
-    )
+    env = {
+        **os.environ,
+        "DPS_UPDATE_PID": str(os.getpid()),
+        "DPS_UPDATE_INSTALL_DIR": str(install_dir()),
+        "DPS_UPDATE_STAGED_DIR": str(staged_app_dir),
+        "DPS_UPDATE_EXE_NAME": Path(sys.executable).name,
+        "DPS_UPDATE_LOG_PATH": str(update_log_path()),
+    }
     script_path = Path(tempfile.gettempdir()) / "dps-update-relaunch.ps1"
-    script_path.write_text(script, encoding="utf-8")
+    script_path.write_text(_RELAUNCH_SCRIPT, encoding="ascii")
 
     # CREATE_NO_WINDOW only -- NOT combined with DETACHED_PROCESS. Confirmed
     # by direct testing that DETACHED_PROCESS makes powershell.exe exit
@@ -308,6 +318,7 @@ def stage_relaunch(staged_app_dir: Path) -> None:
         creationflags=CREATE_NO_WINDOW,
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         close_fds=True,
+        env=env,
         # THE fix for "it closed and never came back". A child process
         # inherits the parent's working directory, and this app's working
         # directory IS its install directory (the Start Menu shortcut sets

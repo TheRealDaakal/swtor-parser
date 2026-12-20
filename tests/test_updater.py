@@ -1,12 +1,14 @@
 """
-Covers everything in updater.py that doesn't require actually running a
-detached PowerShell process or a real frozen build: checksum verification,
-zip extraction shape-handling, prepare_update()'s orchestration/error
-paths, and that stage_relaunch() writes a correctly-substituted script
-(without ever launching it -- subprocess.Popen is monkeypatched out).
+Covers everything in updater.py that doesn't require a real frozen build:
+checksum verification, zip extraction shape-handling, prepare_update()'s
+orchestration/error paths, what stage_relaunch() launches, and (TestRealSwap)
+the PowerShell helper itself, swapping and restarting a stand-in app.
 """
 import hashlib
 import os
+import subprocess
+import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -150,7 +152,7 @@ class TestPrepareUpdate:
 
 
 class TestStageRelaunch:
-    def test_writes_a_script_with_all_placeholders_substituted(self, tmp_path, monkeypatch):
+    def test_launches_the_helper_with_every_path(self, tmp_path, monkeypatch):
         monkeypatch.setattr(updater.tempfile, "gettempdir", lambda: str(tmp_path))
         monkeypatch.setattr(updater, "install_dir", lambda: tmp_path / "install")
         monkeypatch.setattr(updater.sys, "executable", str(tmp_path / "install" / "MyApp.exe"))
@@ -163,20 +165,80 @@ class TestStageRelaunch:
         staged.mkdir()
         updater.stage_relaunch(staged)
 
-        script_path = tmp_path / "dps-update-relaunch.ps1"
-        assert script_path.exists()
-        content = script_path.read_text(encoding="utf-8")
-
-        assert "__PID__" not in content and "__INSTALL_DIR__" not in content
-        assert "__STAGED_DIR__" not in content and "__EXE_NAME__" not in content
-        assert str(os.getpid()) in content
-        assert str(tmp_path / "install") in content
-        assert str(staged) in content
-        assert "MyApp.exe" in content
+        env = launched["kw"]["env"]
+        assert env["DPS_UPDATE_PID"] == str(os.getpid())
+        assert env["DPS_UPDATE_INSTALL_DIR"] == str(tmp_path / "install")
+        assert env["DPS_UPDATE_STAGED_DIR"] == str(staged)
+        assert env["DPS_UPDATE_EXE_NAME"] == "MyApp.exe"
+        assert env["DPS_UPDATE_LOG_PATH"] == str(updater.update_log_path())
+        for name in (n for n in env if n.startswith("DPS_UPDATE_")):
+            assert f"$env:{name}" in updater._RELAUNCH_SCRIPT
+        assert "PATH" in {n.upper() for n in env}, "the rest of the environment is kept"
 
         # Must actually launch the helper, detached (not waited on inline).
+        script_path = tmp_path / "dps-update-relaunch.ps1"
         assert launched["cmd"][0] == "powershell.exe"
         assert str(script_path) in launched["cmd"]
+        assert script_path.read_bytes().isascii()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the helper is Windows PowerShell")
+class TestRealSwap:
+    """Runs the real helper on a stand-in app. Folder names with an accent used
+    to leave the user with a closed app, no update and no log."""
+
+    def _update(self, root, hold=False, temp=None):
+        temp, app = temp or root / "temp", root / "App"
+        staged = temp / "staged" / "App"
+        for folder, version in ((app, "old"), (staged, "new")):
+            folder.mkdir(parents=True)
+            (folder / "version.txt").write_text(version)
+            (folder / "App.cmd").write_text(f'@echo {version}> "%~dp0..\\ran.txt"\n')
+        code = ("import sys, tempfile, updater; from pathlib import Path;"
+                "tempfile.tempdir = sys.argv[1]; sys.executable = sys.argv[2];"
+                "updater.stage_relaunch(Path(sys.argv[3]))")
+        blocker = (subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=app)
+                   if hold else None)
+        try:
+            subprocess.run([sys.executable, "-c", code, str(temp), str(app / "App.cmd"), str(staged)],
+                           check=True, cwd=Path(updater.__file__).parent)
+            ran, log = root / "ran.txt", temp / "dps-update.log"
+            deadline = time.time() + 45
+            while time.time() < deadline:
+                if ran.exists() and log.exists() and log.read_text("utf-8-sig").rstrip().endswith(
+                        ("update complete", "previous version restarted")):
+                    break
+                time.sleep(0.2)
+            return ((app / "version.txt").read_text(), ran.exists() and ran.read_text().strip(),
+                    log.exists() and log.read_text("utf-8-sig"))
+        finally:
+            if blocker:
+                blocker.kill()
+                blocker.wait()
+
+    @pytest.mark.parametrize("name", [
+        "plain", "José", "Дима", "O'Brien", "cash$money `t", "br[ack]et", "curly \u2019 \u201cq\u201d"])
+    def test_the_app_is_replaced_and_restarted(self, tmp_path, name):
+        installed, ran, log = self._update(tmp_path / name)
+        assert (installed, ran) == ("new", "new")
+        assert name in log, "the log names the folder correctly"
+        assert not (tmp_path / name / "App.old").exists()
+
+    def test_an_app_on_another_drive_than_the_temp_folder(self, tmp_path):
+        """PowerShell 5.1 won't move a folder from one drive to another."""
+        free = next(c for c in "ZYXWVUTSRQPONM" if not os.path.exists(f"{c}:\\"))
+        (tmp_path / "drive").mkdir()
+        subprocess.run(["subst", f"{free}:", str(tmp_path / "drive")], check=True)
+        try:
+            installed, ran, log = self._update(Path(f"{free}:\\"), temp=tmp_path / "temp")
+        finally:
+            subprocess.run(["subst", f"{free}:", "/D"], check=True)
+        assert (installed, ran) == ("new", "new"), log
+
+    def test_a_folder_that_cannot_be_moved_still_gets_its_app_back(self, tmp_path):
+        installed, ran, log = self._update(tmp_path / "held", hold=True)
+        assert (installed, ran) == ("old", "old")
+        assert "NOT UPDATED" in log
 
 
 class TestRelaunchScriptRobustness:
@@ -185,20 +247,6 @@ class TestRelaunchScriptRobustness:
     parser") had the same shape: something went wrong and there was
     NOTHING to look at. Every failure path exited silently with output
     routed to DEVNULL. These lock in the structure that fixed that."""
-
-    def test_log_path_is_substituted_into_the_script(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(updater.tempfile, "gettempdir", lambda: str(tmp_path))
-        monkeypatch.setattr(updater, "install_dir", lambda: tmp_path / "install")
-        monkeypatch.setattr(updater.sys, "executable", str(tmp_path / "install" / "MyApp.exe"))
-        monkeypatch.setattr(updater.subprocess, "Popen", lambda cmd, **kw: None)
-
-        staged = tmp_path / "staged_app"
-        staged.mkdir()
-        updater.stage_relaunch(staged)
-
-        content = (tmp_path / "dps-update-relaunch.ps1").read_text(encoding="utf-8")
-        assert "__LOG_PATH__" not in content
-        assert str(updater.update_log_path()) in content
 
     def test_log_lives_outside_the_install_dir(self, tmp_path, monkeypatch):
         """It has to survive the install directory being renamed out from
@@ -211,7 +259,7 @@ class TestRelaunchScriptRobustness:
         """Windows keeps handles open briefly AFTER a process exits (AV
         scanning the closed .exe, search indexer). A single attempt that
         lost that race used to fall into the catch and exit silently."""
-        script = updater._RELAUNCH_SCRIPT_TEMPLATE
+        script = updater._RELAUNCH_SCRIPT
         assert "for ($i = 1; $i -le 10; $i++)" in script
         assert "rename attempt $i failed" in script
 
@@ -222,9 +270,9 @@ class TestRelaunchScriptRobustness:
         restore, and exit 1'd -- never reaching Start-Process. The update
         applied and the app simply never came back. The cleanup must now be
         its own best-effort block, positioned before the relaunch."""
-        script = updater._RELAUNCH_SCRIPT_TEMPLATE
+        script = updater._RELAUNCH_SCRIPT
         cleanup_at = script.index("removed .old backup")
-        relaunch_at = script.index("Start-Process -FilePath $exePath")
+        relaunch_at = script.index("[System.Diagnostics.Process]::Start($start)")
         assert cleanup_at < relaunch_at, "cleanup runs before the relaunch"
 
         # Scoped to the cleanup block ITSELF -- ending where the separate
@@ -236,14 +284,14 @@ class TestRelaunchScriptRobustness:
         )
 
     def test_every_abort_path_logs_a_reason(self):
-        script = updater._RELAUNCH_SCRIPT_TEMPLATE
-        for marker in ("ABORT: pid", "ABORT: could not move the old install aside",
+        script = updater._RELAUNCH_SCRIPT
+        for marker in ("ABORT: pid", "NOT UPDATED: could not move the old install aside",
                        "RELAUNCH SKIPPED", "RELAUNCH FAILED"):
             assert marker in script, f"missing diagnostic for {marker!r}"
 
     def test_relaunch_sets_the_working_directory(self):
         """The app resolves its own bundled data relative to where it starts."""
-        assert "-WorkingDirectory $installDir" in updater._RELAUNCH_SCRIPT_TEMPLATE
+        assert "$start.WorkingDirectory = $installDir" in updater._RELAUNCH_SCRIPT
 
 
 class TestHelperDoesNotLockTheInstallDir:
@@ -280,11 +328,11 @@ class TestHelperDoesNotLockTheInstallDir:
         )
 
     def test_script_also_moves_itself_out_of_the_install_dir(self):
-        assert "Set-Location" in updater._RELAUNCH_SCRIPT_TEMPLATE
+        assert "Set-Location" in updater._RELAUNCH_SCRIPT
 
     def test_script_waits_for_child_processes_too(self):
         """Killing the launching pid isn't enough -- its children inherit the
         same working directory and hold the same lock."""
-        script = updater._RELAUNCH_SCRIPT_TEMPLATE
+        script = updater._RELAUNCH_SCRIPT
         assert "still waiting on" in script
         assert "StartsWith($installDir" in script
