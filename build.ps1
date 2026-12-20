@@ -22,6 +22,15 @@ if ($LASTEXITCODE -ne 0) {
     Write-Error "PyInstaller build failed (exit $LASTEXITCODE)"
 }
 
+# audio.py falls back to a beep when pywin32 is missing, and PyInstaller does
+# not treat that as an error -- so a build without voice looks fine until a
+# raid. Refuse to package one.
+foreach ($dll in "pythoncom*.dll", "pywintypes*.dll") {
+    if (-not (Get-ChildItem "dist\DPS-Dynamic-Parse-System\_internal" -Recurse -Filter $dll)) {
+        Write-Error "Build has no ${dll}: spoken alerts would not work. Run: pip install -r requirements.txt"
+    }
+}
+
 $zipName = "swtor-parser-v$version-win64.zip"
 $zipPath = "dist\$zipName"
 if (Test-Path $zipPath) {
