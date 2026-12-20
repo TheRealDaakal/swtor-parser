@@ -146,10 +146,10 @@ class TestSelfTargetIdentity:
     """
 
     def test_self_target_on_a_player_stays_a_player(self):
-        raw = ("[00:00:00.000] [@Darkrea#689221366739602|(0,0,0,0)|(453246/453246)] [=] "
+        raw = ("[00:00:00.000] [@Quillon#600000000000002|(0,0,0,0)|(453246/453246)] [=] "
                "[Force Shroud {1}] [ApplyEffect {2}: Force Shroud {1}]")
         ev = parse_line(raw, line_number=1)
-        assert ev.target == "Darkrea"
+        assert ev.target == "Quillon"
         assert ev.target_is_player is True
         assert ev.source_is_player is True
 
@@ -175,19 +175,19 @@ class TestDisciplineChanged:
         # repeatedly, not just once -- see is_discipline_changed's own
         # docstring. The raw text nests an {id} inside each half, which
         # _clean_name strips, leaving a stray space before the slash.
-        raw = ("[05:10:23.367] [@Kajuunn#690078345639354|(0,0,0,0)|(1/418004)] [] [] "
+        raw = ("[05:10:23.367] [@Tavvrik#600000000000003|(0,0,0,0)|(1/418004)] [] [] "
                "[DisciplineChanged {836045448953665}: Sniper {16141046347418927959}"
                "/Engineering {2031339142381592}]")
         ev = parse_line(raw, line_number=1)
         assert ev.is_discipline_changed is True
-        assert ev.source == "Kajuunn"
+        assert ev.source == "Tavvrik"
         assert ev.advanced_class == "Sniper"
         assert ev.discipline == "Engineering"
 
     def test_an_8_0_line_carries_a_per_player_item_rating(self):
         # Real post-8.0 line (Dec 2026 raid log): a number in parens trails
         # the event, absent on every pre-8.0 line.
-        raw = ("[15:50:27.307] [@Daakal#689842856990551|(4644.19,4697.51,710.02,167.84)|(1/603575)] "
+        raw = ("[15:50:27.307] [@Vorden#600000000000004|(4644.19,4697.51,710.02,167.84)|(1/603575)] "
                "[] [] [DisciplineChanged {836045448953665}: Mercenary {16141111589108060476}"
                "/Bodyguard {2031339142381600}] (343)")
         ev = parse_line(raw, line_number=1)
@@ -195,7 +195,7 @@ class TestDisciplineChanged:
         assert ev.item_rating == 343
 
     def test_a_pre_8_0_line_has_no_item_rating(self):
-        raw = ("[05:10:23.367] [@Kajuunn#690078345639354|(0,0,0,0)|(1/418004)] [] [] "
+        raw = ("[05:10:23.367] [@Tavvrik#600000000000003|(0,0,0,0)|(1/418004)] [] [] "
                "[DisciplineChanged {836045448953665}: Sniper {16141046347418927959}"
                "/Engineering {2031339142381592}]")
         assert parse_line(raw, line_number=1).item_rating is None

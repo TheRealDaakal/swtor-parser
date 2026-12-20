@@ -51,20 +51,21 @@ If you'd rather not trust a binary at all, the app is pure Python — clone the
 repo and run `python main.py` (see [Requirements](#requirements)). Every
 release is built by [GitHub Actions](.github/workflows) from the tagged
 commit, so you can check the workflow log against the code you're reading.
+(For the installer that starts with v0.7.15; earlier `setup.exe` files were
+built on the author's PC from the same code.)
 
 ## Requirements
 
 Only needed if you're running from source instead of the installer above.
 
-- Python 3.8+ (tkinter is included with standard Python on Windows)
-- `pip install pywebview requests` — pywebview drives the whole tabbed UI
-  (Live/History/Timers/Overlays/Import Logs/Parsely), requests is needed
-  for Parsely uploads
+- Windows and Python 3.10 or newer (developed and tested on 3.14; tkinter is
+  included with standard Python on Windows)
+- `pip install -r requirements.txt` — pywebview drives the whole tabbed UI,
+  requests handles updates and Parsely uploads, and pywin32 speaks the alerts
 - SWTOR combat logging enabled: in-game, press **Ctrl+P** → Preferences →
   Combat Logging → check "Enable combat logging to file"
-- Spoken timer alerts use SAPI5 via `pywin32` (`win32com`), already pulled
-  in by pywebview on Windows -- nothing extra to install. Falls back to a
-  beep if it's ever unavailable.
+- Spoken timer alerts use Windows' own voices (SAPI5) through pywin32.
+  Without it you get a beep instead.
 
 ## Run it
 
@@ -204,8 +205,9 @@ has surfaced parser and boss-timer bugs that per-session testing had missed.
 
 ## What the app does (beyond the basics)
 
-All of this was built from the idea of the feature and checked against real
-logs; none of it is copied from another parser.
+The code here is this project's own and is checked against real logs. Most of
+the boss timers, the cooldown and DoT/HoT data and the Parsely upload protocol
+are translated from BARAS and ORBS; see [Credits](#credits).
 
 **Live and overlays**
 - Floating frames for damage, healing, threat, burst DPS, APM, interrupts,
@@ -536,7 +538,7 @@ which are adapted from BARAS's CC BY-SA 4.0 definition. Those two files
 (`kenox_oro.json`, `force_experiment_v_0r.json`) are therefore CC BY-SA 4.0,
 not MIT -- see [NOTICE-CHILDREN-OF-NUL.md](NOTICE-CHILDREN-OF-NUL.md) for
 the attribution, what was changed, and what that means if you reuse them.
-None of those ids has been seen in a local log yet, so they are unverified. This project is not
+Six of the Kenox Oro and V-0R timers have since been corrected against real pulls. This project is not
 affiliated with or endorsed by BARAS; any translation errors here are this
 project's own.
 

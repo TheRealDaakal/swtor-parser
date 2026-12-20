@@ -467,18 +467,18 @@ class TestCharacterSettings:
 
     def test_post_rejects_negative_alacrity(self, env):
         base, _t, _te, _bs, character_settings, _u = env
-        character_settings.sync_for_character("@Daakal#1")
+        character_settings.sync_for_character("@Vorden#1")
         status, body = _post(base, "/api/character_settings", {"alacrity_pct": -5.0})
         assert status == 400
 
     def test_post_sets_alacrity_once_a_character_is_known(self, env):
         base, _t, _te, _bs, character_settings, _u = env
-        character_settings.sync_for_character("@Daakal#1")
+        character_settings.sync_for_character("@Vorden#1")
         status, body = _post(base, "/api/character_settings", {"alacrity_pct": 12.5})
         assert status == 200
         assert character_settings.alacrity_pct == 12.5
         _, body = _get(base, "/api/character_settings")
-        assert body == {"character": "@Daakal#1", "alacrity_pct": 12.5}
+        assert body == {"character": "@Vorden#1", "alacrity_pct": 12.5}
 
 
 # --------------------------------------------------------------- parsely_settings
@@ -487,24 +487,24 @@ class TestParselySettings:
     def test_password_is_never_echoed_back(self, env):
         base, *_ = env
         _post(base, "/api/parsely_settings",
-              {"username": "Daakal", "password": "hunter2", "guild": "", "visibility": 1})
+              {"username": "Vorden", "password": "hunter2", "guild": "", "visibility": 1})
         status, body = _get(base, "/api/parsely_settings")
         assert status == 200
         assert "password" not in body
-        assert body["username"] == "Daakal"
+        assert body["username"] == "Vorden"
 
     def test_blank_password_on_update_keeps_the_stored_one(self, env):
         base, *_ = env
         _post(base, "/api/parsely_settings",
-              {"username": "Daakal", "password": "hunter2", "guild": "", "visibility": 1})
+              {"username": "Vorden", "password": "hunter2", "guild": "", "visibility": 1})
         # Re-save with username changed but password left blank -- must not
         # clobber the already-stored password.
         _post(base, "/api/parsely_settings",
-              {"username": "Daakal2", "password": "", "guild": "", "visibility": 1})
+              {"username": "Vorden2", "password": "", "guild": "", "visibility": 1})
 
         import storage
         assert storage.load_parsely_settings()["password"] == "hunter2"
-        assert storage.load_parsely_settings()["username"] == "Daakal2"
+        assert storage.load_parsely_settings()["username"] == "Vorden2"
 
 
 # --------------------------------------------------------------- cleanup_settings / audio_settings
@@ -922,7 +922,7 @@ class TestValidationEdgeCases:
 
     def test_character_settings_post_rejects_a_non_numeric_alacrity(self, env):
         base, _t, _te, _bs, character_settings, _u = env
-        character_settings.sync_for_character("@Daakal#1")
+        character_settings.sync_for_character("@Vorden#1")
         status, body = _post(base, "/api/character_settings", {"alacrity_pct": "not a number"})
         assert status == 400
 

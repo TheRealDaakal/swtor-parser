@@ -80,7 +80,7 @@ broken, which is exactly what aggregate views are good for:
 
 - Kill-vs-wipe diffing: same boss, what was different about the pulls that
   succeeded.
-- Alt/legacy grouping. `Daakål` and `Daakal` never co-occur in any encounter
+- Alt/legacy grouping. `Vörden` and `Vorden` never co-occur in any encounter
   and are both healers — almost certainly one person on two characters. The
   UI currently treats them as strangers.
 - Raid-wide "who keeps dying to what" across weeks, not per pull.

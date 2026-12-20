@@ -46,7 +46,7 @@ def is_anonymized_copy(path) -> bool:
 
 def anonymize_lines(lines: List[str]) -> Tuple[List[str], Dict[str, str]]:
     """Returns (scrubbed_lines, name_map) where name_map is {original
-    token: placeholder token}, e.g. {"@Hawt Sauce#689...": "@Player1#00000001"}
+    token: placeholder token}, e.g. {"@Nova Ember#600...": "@Player1#00000001"}
     -- handed back so a caller can show the user what was actually
     replaced, if wanted, without them having to diff the files."""
     name_map: Dict[str, str] = {}

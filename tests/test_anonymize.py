@@ -2,7 +2,7 @@
 Covers anonymize.py -- scrubbing player-identifying @Name#accountid tokens
 from a raw combat log before it's shared. Real log lines used below are
 shaped exactly like actual SWTOR output (confirmed against a real log
-during development, including a real name containing a space: "Hawt
+during development, including a real name containing a space: "Nova
 Sauce" -- an earlier, wrong assumption that names never contain spaces
 would have broken the regex on exactly this kind of real data).
 """
@@ -10,9 +10,9 @@ from anonymize import anonymize_lines
 
 
 def test_a_standalone_player_token_is_replaced():
-    line = "[06:40:02.071] [@Hawt Sauce#689852070183169|(-4703.55,-4811.02,764.81,42.95)|(1/121913)] [] [] [AreaEntered {836045448953664}: Republic Fleet {137438989514}] (he3000) <v7.0.0b>\n"
+    line = "[06:40:02.071] [@Nova Ember#600000000000001|(-4703.55,-4811.02,764.81,42.95)|(1/121913)] [] [] [AreaEntered {836045448953664}: Republic Fleet {137438989514}] (he3000) <v7.0.0b>\n"
     scrubbed, name_map = anonymize_lines([line])
-    assert "@Hawt Sauce#689852070183169" not in scrubbed[0]
+    assert "@Nova Ember#600000000000001" not in scrubbed[0]
     assert "Republic Fleet" in scrubbed[0], "NPC/zone names must stay untouched"
     assert scrubbed[0].count("@Player1#") == 1
 

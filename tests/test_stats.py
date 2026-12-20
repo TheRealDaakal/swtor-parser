@@ -123,7 +123,7 @@ class TestPullSplitting:
 
         def enter_combat(ts):
             ev = parse_line(
-                log_line(ts, "@Daakal#1", effect_type="Event", effect_name="EnterCombat {1}"),
+                log_line(ts, "@Vorden#1", effect_type="Event", effect_name="EnterCombat {1}"),
                 line_number=1,
             )
             ev.is_combat_start = True  # EnterCombat classification, set directly for clarity
@@ -152,7 +152,7 @@ class TestPullSplitting:
         def enter_combat(t):
             sim_clock(t)
             ev = parse_line(
-                log_line(f"00:00:{t:06.3f}", "@Daakal#1", effect_type="Event",
+                log_line(f"00:00:{t:06.3f}", "@Vorden#1", effect_type="Event",
                          effect_name="EnterCombat {1}"),
                 line_number=1,
             )
