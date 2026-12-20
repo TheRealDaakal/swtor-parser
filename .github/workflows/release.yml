@@ -66,6 +66,27 @@ jobs:
               Write-Error "Tag $tag does not match version.py's __version__ ($version)"
           }
 
+      - name: Try the installer
+        # On a machine that has never had the app: it must install silently and
+        # the installed app must come up and serve its own page.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setup = Get-Item "dist\swtor-parser-v*-setup.exe"
+          $p = Start-Process $setup.FullName "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installer exited with $($p.ExitCode)" }
+          $app = "$env:LOCALAPPDATA\Programs\DPS-Dynamic-Parse-System\DPS-Dynamic-Parse-System.exe"
+          $logs = New-Item -ItemType Directory "$env:RUNNER_TEMP\logs"
+          $run = Start-Process $app "`"$logs`"" -PassThru
+          $status = $null
+          foreach ($i in 1..60) {
+              Start-Sleep 1
+              try { $status = (Invoke-WebRequest http://127.0.0.1:8766/ -TimeoutSec 2).StatusCode; break } catch { }
+          }
+          Stop-Process -Id $run.Id -Force -ErrorAction SilentlyContinue
+          if ($status -ne 200) { throw "The installed app did not start" }
+          "Installed and started from $app"
+
       - name: Checksum the downloads
         # Sidecar .sha256 file, same convention as most projects that ship
         # one -- the self-updater (updater.py) uses this to verify the
