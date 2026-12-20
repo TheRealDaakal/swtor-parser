@@ -2,8 +2,8 @@
   "id": "engine_antechamber",
   "name": "Engine Antechamber",
   "boss_names": [
-    "Dark Acolyte",
-    "Light Acolyte"
+    "Dark Child of Nul",
+    "Light Child of Nul"
   ],
   "boss_npc_ids": [
     "4946333446176768",
