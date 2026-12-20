@@ -74,18 +74,30 @@ def background_reader(
     status.text = f"Watching: {log_dir}"
     log_clock = LogClock()
     midnight_epoch = None  # real Unix epoch of this file's own midnight, for real_time below
+
+    def pull_ended(completed):
+        if completed is not None:
+            history_writer.submit(completed)
+        boss_state.reset()
+        hot_tracker.reset()
+        aggro_tracker.reset()
+        resource_tracker.reset()
+        timer_engine.clear_boss_timers()
+
     try:
         for path, line_number, raw_line in log_watcher.watch_folder(log_dir):
             if path != tracker.current_log_path:
-                tracker.set_log_path(path)
+                # A new file ends whatever pull was in progress (crash + relog).
+                pull_ended(tracker.set_log_path(path))
                 backfilled = log_watcher.find_last_area_entered_line(path)
                 if backfilled is not None:
                     tracker.last_area_entered_line = backfilled
                     tracker.current.area_entered_line = backfilled
-                if boss_state.local_player_name is None:
-                    seeded_name = log_watcher.find_local_player_name(path)
-                    if seeded_name is not None:
-                        boss_state.local_player_name = seeded_name
+                # Every file, not just the first: a relog may be onto another
+                # character.
+                seeded_name = log_watcher.find_local_player_name(path)
+                if seeded_name is not None:
+                    boss_state.local_player_name = seeded_name
                 # A new file's timestamps aren't comparable to the old
                 # file's (different session, possibly a different day) --
                 # fresh clock per file, exactly like the offline replay path
@@ -130,12 +142,7 @@ def background_reader(
                     # BossEncounterState._fire_combat_start_timers). The
                     # offline replay path (analysis/corpus.py's replay_pulls)
                     # has always reset in this order.
-                    history_writer.submit(completed)
-                    boss_state.reset()
-                    hot_tracker.reset()
-                    aggro_tracker.reset()
-                    resource_tracker.reset()
-                    timer_engine.clear_boss_timers()
+                    pull_ended(completed)
                 timer_engine.tick()  # prune/detect expiries before boss_state reads them
                 had_phase = boss_state.active_phase_id is not None
                 change = boss_state.feed(event, timer_engine=timer_engine)

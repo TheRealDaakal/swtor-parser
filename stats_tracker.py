@@ -39,9 +39,35 @@ class StatsTracker:
         # size during iteration" and crashing the refresh loop.
         self._lock = threading.Lock()
 
-    def set_log_path(self, path: str) -> None:
-        self.current_log_path = path
-        self.current.log_path = path
+    def set_log_path(self, path: str) -> Optional[Encounter]:
+        """Switches to a new log file. Returns the pull that was in progress
+        in the old one, if it's worth keeping.
+
+        A pull can't continue into another file: its line numbers only mean
+        something in the file they came from, and the new file's clock starts
+        over. Carrying it across (crash mid-pull, then relog) saved it under
+        the new file's name with the old file's lines, so Deep Dive and
+        Parsely read the wrong part of the log -- and if the relog was after
+        midnight, the clock ran backwards and the next pulls fused into it."""
+        with self._lock:
+            completed = self._keep_if_real_unlocked(self.current)
+            if self._has_meter_data(self.current):
+                self._last_meaningful = self.current
+            self.current_log_path = path
+            self.last_area_entered_line = None
+            self._last_enter_combat = None
+            self.current = Encounter()
+            self.current.log_path = path
+            return completed
+
+    def _keep_if_real_unlocked(self, encounter: "Encounter") -> Optional[Encounter]:
+        """Adds a finished encounter to history and returns it, or returns
+        None for a sliver (see feed())."""
+        if (not encounter.players or encounter.duration() < MIN_ENCOUNTER_SECONDS
+                or not encounter.is_real_fight()):
+            return None
+        self._append_history_unlocked(encounter)
+        return encounter
 
     def _append_history_unlocked(self, encounter: "Encounter") -> None:
         """Appends and trims to HISTORY_LIMIT. Callers already inside
@@ -106,10 +132,7 @@ class StatsTracker:
                 # produced 116 "completed" pulls where only 93 were real
                 # fights -- confirmed by filtering to >=5s, which lands on
                 # exactly 93, matching the offline count precisely.
-                if (self.current.duration() >= MIN_ENCOUNTER_SECONDS
-                        and self.current.is_real_fight()):
-                    completed = self.current
-                    self._append_history_unlocked(completed)
+                completed = self._keep_if_real_unlocked(self.current)
                 if self._has_meter_data(self.current):
                     self._last_meaningful = self.current
                 self.current = Encounter()
@@ -135,14 +158,9 @@ class StatsTracker:
         quitting during looting or a stray DoT tick shouldn't leave a junk
         row in History."""
         with self._lock:
-            if not self.current.players:
+            completed = self._keep_if_real_unlocked(self.current)
+            if completed is None:
                 return None
-            if self.current.duration() < MIN_ENCOUNTER_SECONDS:
-                return None
-            if not self.current.is_real_fight():
-                return None
-            completed = self.current
-            self._append_history_unlocked(completed)
             self.current = Encounter()
             self.current.log_path = self.current_log_path
             self.current.area_entered_line = self.last_area_entered_line
@@ -172,13 +190,15 @@ class StatsTracker:
         with self._lock:
             return self._display_encounter_unlocked()
 
-    def fight_started_after(self, line_number: int) -> bool:
+    def fight_started_after(self, line_number: int, log_path: Optional[str] = None) -> bool:
         """True once a real fight (damage dealt or taken) has begun in the live
         encounter at a log line past `line_number` -- i.e. the next pull is under
-        way. Locked: feed() mutates the encounter's players on the reader thread."""
+        way. Any fight in a file other than `log_path` is later too. Locked: feed() mutates the encounter's players on the reader thread."""
         with self._lock:
             cur = self.current
-            return cur.start_line is not None and cur.start_line > line_number and cur.is_real_fight()
+            if cur.start_line is None or not cur.is_real_fight():
+                return False
+            return cur.start_line > line_number or (log_path is not None and cur.log_path != log_path)
 
     def snapshot(self):
         with self._lock:

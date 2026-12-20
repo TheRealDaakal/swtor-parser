@@ -23,7 +23,7 @@ class Tracker:
         self.history = list(history)
         self.next_fight_line = None
 
-    def fight_started_after(self, line):
+    def fight_started_after(self, line, log_path=None):
         return self.next_fight_line is not None and self.next_fight_line > line
 
 

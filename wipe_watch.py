@@ -77,7 +77,7 @@ class WipeWatcher:
                 record = self._record                         # a synchronous analyser has finished by now
         if record is None:
             return None
-        if self._tracker.fight_started_after(record["end_line"]):
+        if self._tracker.fight_started_after(record["end_line"], record["key"][0]):
             with self._lock:
                 if self._record is record:
                     self._record = None

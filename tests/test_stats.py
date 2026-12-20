@@ -609,5 +609,11 @@ class TestFightStartedAfter:
         assert self._tracker_with(200, damage_done=10).fight_started_after(200) is False
         assert self._tracker_with(150, damage_done=10).fight_started_after(200) is False
 
+    def test_a_fight_in_a_newer_log_counts_whatever_its_line(self):
+        tracker = self._tracker_with(5, damage_done=10)
+        tracker.current.log_path = "after_relog.txt"
+        assert tracker.fight_started_after(200, "before_crash.txt") is True
+        assert tracker.fight_started_after(200, "after_relog.txt") is False
+
     def test_nothing_in_progress(self):
         assert StatsTracker().fight_started_after(0) is False
