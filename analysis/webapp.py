@@ -16,11 +16,12 @@ import argparse
 import json
 import threading
 import webbrowser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from analysis import corpus, forensics, timeline
+from local_only import LocalOnlyHandler
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -56,7 +57,7 @@ def rebuild(force: bool = False):
         _build_state["running"] = False
 
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(LocalOnlyHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, *args):

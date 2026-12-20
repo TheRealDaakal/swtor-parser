@@ -7,12 +7,12 @@ the request handler and its route logic.
 import json
 import threading
 from datetime import datetime, timezone
-from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 import log_watcher
 import storage
+from local_only import LocalOnlyHandler
 from rotation_analysis import rotation_segments
 
 from web_server_helpers import (
@@ -166,7 +166,7 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
     from parsely_upload import BulkUploadState
     bulk_upload = BulkUploadState()
 
-    class Handler(BaseHTTPRequestHandler):
+    class Handler(LocalOnlyHandler):
         protocol_version = "HTTP/1.1"
 
         def log_message(self, *args):
