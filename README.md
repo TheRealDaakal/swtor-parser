@@ -270,9 +270,9 @@ logs; none of it is copied from another parser.
   under `%APPDATA%\swtor-parser\` (Windows) or `~/.swtor-parser/` (other),
   so both survive closing and reopening the app.
 - `log_merger.py` lets you import saved `.txt` log files (e.g. copies from
-  teammates) and merges them into one combined encounter. It de-duplicates
-  overlapping events (same timestamp/source/target/ability/amount) across
-  files, since SWTOR logs already record the whole group's actions — this
+  teammates) and merges them, pull by pull. It lines up the players' PC
+  clocks using hits both logs saw, then de-duplicates the overlapping events,
+  since SWTOR logs already record the whole group's actions — this
   is for filling visibility gaps between clients, not required for normal
   single-log use.
 - `parsely_upload.py` uploads to parsely.io — either the whole current log
@@ -551,9 +551,8 @@ errors here are this project's own.
 
 - Companion damage/healing counts under the companion's own name, not
   folded into the owning player (real BARAS handles this — can add).
-- Log import/merge relies on SWTOR's own timestamp text (HH:MM:SS) to order
-  and time events, so it assumes a single log session that doesn't cross
-  midnight.
+- Merging logs lines up each pair with one clock difference, so a PC clock
+  corrected part-way through the raid would leave duplicates after that point.
 - No live network sync between raid members' running instances of the tool
   (that would need real server infrastructure) — multi-log support here is
   strictly "import saved files after the fact."

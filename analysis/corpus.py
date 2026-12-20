@@ -92,15 +92,6 @@ def replay_pulls(path: str, definitions) -> List[dict]:
     and by anything that wants the full Encounter back -- e.g. importing
     an old session log into history exactly as if it had been captured
     live."""
-    boss_state = BossEncounterState(definitions)
-    current = Encounter()
-    boss_name = None
-    boss_id = None
-    still_alive = None   # kill_names not yet seen dying; None until recognized
-    phases: List[str] = []
-    first_ts = None
-    out: List[dict] = []
-
     # Real calendar anchor for every pull in this file, parsed from SWTOR's
     # own log filename (e.g. "combat_2026-08-03_20_15_30_....txt") -- None
     # if the filename doesn't match (an old/renamed file), in which case
@@ -113,6 +104,35 @@ def replay_pulls(path: str, definitions) -> List[dict]:
         time.mktime(datetime.strptime(date_str, "%Y-%m-%d").timetuple())
         if date_str else None
     )
+
+    def events():
+        # Monotonic across midnight and mid-session clock adjustments -- raw
+        # seconds-of-day goes backwards at both, which silently deletes any
+        # pull spanning the jump. See LogClock.
+        clock = LogClock()
+        with open(path, "r", encoding="cp1252", errors="replace") as f:
+            for i, line in enumerate(f, 1):
+                event = parse_line(line, line_number=i)
+                if event is not None:
+                    yield clock(event.timestamp or ""), event
+
+    return replay_events(events(), definitions, path, midnight_epoch)
+
+
+def replay_events(events, definitions, path: Optional[str] = None,
+                  midnight_epoch: Optional[float] = None) -> List[dict]:
+    """replay_pulls() for any time-ordered (seconds, event) stream, which is
+    what a merge of several logs is. midnight_epoch is added to the seconds to
+    get calendar time; None means there isn't any."""
+    boss_state = BossEncounterState(definitions)
+    current = Encounter()
+    current.log_path = path
+    boss_name = None
+    boss_id = None
+    still_alive = None   # kill_names not yet seen dying; None until recognized
+    phases: List[str] = []
+    first_ts = None
+    out: List[dict] = []
 
     def flush():
         if not current.players or current.duration() < MIN_ENCOUNTER_SECONDS:
@@ -146,54 +166,43 @@ def replay_pulls(path: str, definitions) -> List[dict]:
         })
 
     last_enter_combat = None
-    # Monotonic across midnight and mid-session clock adjustments -- raw
-    # seconds-of-day goes backwards at both, which silently deletes any pull
-    # spanning the jump. See LogClock.
-    clock = LogClock()
+    for now, event in events:
+        # A fresh EnterCombat means a new pull (see NEW_PULL_MIN_GAP_SECONDS).
+        new_pull = False
+        if event.is_combat_start:
+            if (last_enter_combat is not None
+                    and (now - last_enter_combat) >= NEW_PULL_MIN_GAP_SECONDS
+                    and current.players):
+                new_pull = True
+            last_enter_combat = now
 
-    with open(path, "r", encoding="cp1252", errors="replace") as f:
-        for i, line in enumerate(f, 1):
-            event = parse_line(line, line_number=i)
-            if event is None:
-                continue
-            now = clock(event.timestamp or "")
-
-            # A fresh EnterCombat means a new pull (see NEW_PULL_MIN_GAP_SECONDS).
-            new_pull = False
-            if event.is_combat_start:
-                if (last_enter_combat is not None
-                        and (now - last_enter_combat) >= NEW_PULL_MIN_GAP_SECONDS
-                        and current.players):
-                    new_pull = True
-                last_enter_combat = now
-
-            if new_pull or (current.players and current.past_trailing_window(now)):
-                flush()
-                current = Encounter()
-                current.log_path = path
-                boss_name = boss_id = None
-                still_alive = None
-                phases = []
-                first_ts = None
-                boss_state.reset()
-            if first_ts is None:
-                first_ts = event.timestamp
-            real_time = midnight_epoch + now if midnight_epoch is not None else None
-            current.apply(event, at_time=now, real_time=real_time)
-            change = boss_state.feed(event)
-            if boss_state.active_boss is not None and boss_name is None:
-                boss_name = boss_state.active_boss.name
-                boss_id = boss_state.active_boss.id
-                # Names still owed a death before this pull counts as a kill.
-                # Recorded here rather than re-derived later because this
-                # replay already walks every event -- see
-                # BossDefinition.kill_names() for why it isn't boss_names.
-                still_alive = set(boss_state.active_boss.kill_names())
-            if (still_alive and event.is_death and event.target
-                    and boss_state.active_boss.counts_toward_kill(event.target, event.target_npc_id)):
-                still_alive.discard(event.target)
-            if change is not None and change.phase_name not in phases:
-                phases.append(change.phase_name)
+        if new_pull or (current.players and current.past_trailing_window(now)):
+            flush()
+            current = Encounter()
+            current.log_path = path
+            boss_name = boss_id = None
+            still_alive = None
+            phases = []
+            first_ts = None
+            boss_state.reset()
+        if first_ts is None:
+            first_ts = event.timestamp
+        real_time = midnight_epoch + now if midnight_epoch is not None else None
+        current.apply(event, at_time=now, real_time=real_time)
+        change = boss_state.feed(event)
+        if boss_state.active_boss is not None and boss_name is None:
+            boss_name = boss_state.active_boss.name
+            boss_id = boss_state.active_boss.id
+            # Names still owed a death before this pull counts as a kill.
+            # Recorded here rather than re-derived later because this
+            # replay already walks every event -- see
+            # BossDefinition.kill_names() for why it isn't boss_names.
+            still_alive = set(boss_state.active_boss.kill_names())
+        if (still_alive and event.is_death and event.target
+                and boss_state.active_boss.counts_toward_kill(event.target, event.target_npc_id)):
+            still_alive.discard(event.target)
+        if change is not None and change.phase_name not in phases:
+            phases.append(change.phase_name)
     flush()
     return out
 

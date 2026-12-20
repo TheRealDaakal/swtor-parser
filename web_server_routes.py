@@ -218,6 +218,38 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                 "visibility": int(body.get("visibility", existing.get("visibility", 1))),
             }
 
+        def _import_pulls(self, sources, merged: bool):
+            """Adds replayed pulls to History, skipping any already there.
+            Returns (imported, skipped, duplicates, labels)."""
+            def key(e):
+                # A merged pull has no line range; when it started identifies it.
+                if e.log_path is None and e.start_line is None and e.real_start_time is not None:
+                    return round(e.real_start_time, 3), round(e.duration(), 3)
+                return e.log_path, e.start_line, e.end_line
+
+            existing = {key(e) for e in tracker.history}
+            imported = skipped = duplicates = 0
+            labels = []
+            for pulls in sources:
+                for pull in pulls:
+                    encounter = pull["encounter"]
+                    if sum(p.damage_done for p in encounter.players.values()) <= 0:
+                        skipped += 1
+                        continue
+                    k = key(encounter)
+                    if k in existing and k != (None, None, None):
+                        duplicates += 1
+                        continue
+                    encounter.label = pull["boss_name"] or "Unknown fight"
+                    if merged:
+                        encounter.label += " (merged)"
+                    tracker.add_imported_encounter(encounter)
+                    storage.append_history_entry(encounter)
+                    existing.add(k)
+                    imported += 1
+                    labels.append(encounter.label)
+            return imported, skipped, duplicates, labels
+
         def _save_custom_rules(self):
             custom_rules = [r for r in timer_engine.rules if r.category == "custom"]
             storage.save_timer_rules(custom_rules)
@@ -931,71 +963,46 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                 )
                 return self._json(self._upload_result_json(result))
 
-            if u.path == "/api/import/merge":
-                from log_merger import merge_logs
-                paths = body.get("paths") or []
-                if not paths:
-                    return self._json({"error": "no files selected"}, 400)
-                try:
-                    encounter = merge_logs(paths)
-                except OSError as exc:
-                    return self._json({"error": str(exc)}, 500)
-                if not encounter.players:
-                    return self._json({
-                        "imported": 0,
-                        "message": "No recognizable combat events found in the selected file(s).",
-                    })
-                tracker.add_imported_encounter(encounter)
-                storage.append_history_entry(encounter)
-                return self._json({
-                    "imported": 1,
-                    "message": f"Imported {len(paths)} file(s) -> merged encounter, "
-                               f"{encounter.duration():.1f}s, {len(encounter.players)} players. "
-                               f"See it in the History tab.",
-                })
-
-            if u.path == "/api/import/session":
-                from analysis.corpus import replay_pulls
+            if u.path in ("/api/import/merge", "/api/import/session"):
+                from analysis.corpus import replay_events, replay_pulls
                 paths = body.get("paths") or []
                 if not paths:
                     return self._json({"error": "no files selected"}, 400)
                 definitions = boss_state.definitions if boss_state else {}
-                existing = {(e.log_path, e.start_line, e.end_line) for e in tracker.history}
-                imported = skipped = duplicates = 0
-                labels = []
+                # One log has nothing to merge with: same as a session import.
+                merging = u.path == "/api/import/merge" and len(paths) > 1
+                note = ""
                 try:
-                    for path in paths:
-                        for pull in replay_pulls(path, definitions):
-                            encounter = pull["encounter"]
-                            total_damage = sum(p.damage_done for p in encounter.players.values())
-                            if total_damage <= 0:
-                                skipped += 1
-                                continue
-                            key = (encounter.log_path, encounter.start_line, encounter.end_line)
-                            if key in existing:
-                                duplicates += 1
-                                continue
-                            encounter.label = pull["boss_name"] or "Unknown fight"
-                            tracker.add_imported_encounter(encounter)
-                            storage.append_history_entry(encounter)
-                            existing.add(key)
-                            imported += 1
-                            labels.append(encounter.label)
+                    if merging:
+                        from log_merger import merge_events
+                        merged = merge_events(paths)
+                        sources = [replay_events(merged.events, definitions,
+                                                 midnight_epoch=0.0 if merged.has_date else None)]
+                        if merged.used < 2:
+                            return self._json({"imported": 0, "message": (
+                                "These logs don't show the same fight, so there is nothing to merge. "
+                                "Use \"Import an old session log\" to add them separately.")})
+                        if merged.left_out:
+                            note = (" Left out, no fight in common with the others: "
+                                    + ", ".join(merged.left_out) + ".")
+                    else:
+                        sources = (replay_pulls(path, definitions) for path in paths)
+                    result = self._import_pulls(sources, merging)
                 except OSError as exc:
                     return self._json({"error": str(exc)}, 500)
-
+                imported, skipped, duplicates, labels = result
                 if imported == 0:
                     reason = "already in History" if duplicates else "no real fights found"
                     return self._json({
                         "imported": 0,
-                        "message": f"Nothing new to import from the selected file(s) ({reason}).",
+                        "message": f"Nothing new to import from the selected file(s) ({reason}).{note}",
                     })
                 preview = ", ".join(labels[:5]) + ("..." if len(labels) > 5 else "")
                 extra = f", {duplicates} already imported" if duplicates else ""
                 return self._json({
                     "imported": imported,
-                    "message": f"Imported {imported} pull(s) from {len(paths)} file(s) "
-                               f"({skipped} trivial slivers skipped{extra}): {preview}. See History tab.",
+                    "message": f"Imported {imported} pull(s) from {merged.used if merging else len(paths)} file(s) "
+                               f"({skipped} trivial slivers skipped{extra}): {preview}. See History tab.{note}",
                 })
 
             if u.path == "/api/anonymize_log":

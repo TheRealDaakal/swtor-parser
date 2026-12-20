@@ -398,16 +398,15 @@
   <section class="view" id="view-import" role="tabpanel">
     <div class="panel">
       <h2>Merge multiple people's logs</h2>
-      <p class="sub">For filling visibility gaps: pick two or more raiders' saved .txt logs from
-        the SAME fight and this combines them into one encounter, keeping every event either log
-        recorded (duplicates across the overlapping files are detected and only counted once). Not
-        needed for normal use -- your own log already records the whole group's actions, not just
-        yours -- only useful when someone was out of your log's visibility range for part of the
-        fight and a teammate's log covers what yours missed.<br><br>
-        Picking a SINGLE file here just re-imports that one log as one big combined encounter (the
-        whole file, not split into individual pulls) -- Parsely upload works for that case, but not
-        when multiple files are actually merged, since events from different files don't share one
-        real line range to point Parsely at.</p>
+      <p class="sub">For filling visibility gaps: pick two or more raiders' saved .txt logs of
+        the SAME raid. Their clocks are lined up using hits both logs saw, anything recorded twice
+        is counted once, and each pull is added to History marked "(merged)". Not needed for normal
+        use -- your own log already records the whole group's actions, not just yours -- only useful
+        when someone was out of your log's visibility range for part of the fight and a teammate's
+        log covers what yours missed.<br><br>
+        Merged pulls can't be opened in the death and timeline views or uploaded to Parsely, since
+        they don't come from one file. Picking a SINGLE file here works the same as importing an old
+        session log, below.</p>
       <button id="import-merge-btn">Choose Log Files...</button>
       <p id="import-merge-result" class="sub"></p>
     </div>
