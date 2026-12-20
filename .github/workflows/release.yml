@@ -9,6 +9,9 @@ on:
   push:
     tags:
       - "v*"
+  # By hand: builds everything but publishes nothing (the last step and the
+  # tag check only run for a tag), to try out a change to this file.
+  workflow_dispatch:
 
 jobs:
   build:
@@ -34,10 +37,24 @@ jobs:
         # every zip (and so every in-app update) shipped with no voice.
         run: pip install -r requirements.txt pyinstaller
 
+      - name: Install Inno Setup
+        # For the setup .exe. It used to be built on a developer's PC and
+        # attached afterwards, so only the zip could be traced to this log.
+        shell: pwsh
+        run: |
+          $dir = "${env:ProgramFiles(x86)}\Inno Setup 6"
+          if (-not (Test-Path "$dir\ISCC.exe")) {
+              choco install innosetup --yes --no-progress
+              if ($LASTEXITCODE -ne 0) { Write-Error "Could not install Inno Setup" }
+          }
+          if (-not (Test-Path "$dir\ISCC.exe")) { Write-Error "No ISCC.exe in $dir" }
+          $dir | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
       - name: Build
         run: .\build.ps1
 
       - name: Verify tag matches version.py
+        if: startsWith(github.ref, 'refs/tags/')
         # Catches the "forgot to bump __version__ before tagging" mistake
         # at build time instead of shipping a release zip with the wrong
         # version string baked into its filename.
@@ -49,7 +66,7 @@ jobs:
               Write-Error "Tag $tag does not match version.py's __version__ ($version)"
           }
 
-      - name: Checksum the zip
+      - name: Checksum the downloads
         # Sidecar .sha256 file, same convention as most projects that ship
         # one -- the self-updater (updater.py) uses this to verify the
         # download landed intact before ever unpacking/running it. Not a
@@ -58,10 +75,16 @@ jobs:
         shell: pwsh
         run: |
           $version = (Get-Content version.py | Select-String '__version__\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
-          $zip = "dist\swtor-parser-v$version-win64.zip"
-          (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() | Out-File -Encoding ascii -NoNewline "$zip.sha256"
+          # A missing file (build.ps1 skips the installer without Inno Setup) fails here.
+          $ErrorActionPreference = "Stop"
+          foreach ($file in "dist\swtor-parser-v$version-win64.zip", "dist\swtor-parser-v$version-setup.exe") {
+              $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+              $hash | Out-File -Encoding ascii -NoNewline "$file.sha256"
+              "$hash  $file"
+          }
 
       - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
@@ -70,5 +93,7 @@ jobs:
           gh release create "${{ github.ref_name }}" `
             "dist\swtor-parser-v$version-win64.zip" `
             "dist\swtor-parser-v$version-win64.zip.sha256" `
+            "dist\swtor-parser-v$version-setup.exe" `
+            "dist\swtor-parser-v$version-setup.exe.sha256" `
             --title "${{ github.ref_name }}" `
             --generate-notes
