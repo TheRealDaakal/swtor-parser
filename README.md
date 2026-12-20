@@ -181,7 +181,7 @@ first index rebuild also builds the per-pull digests the Recurring panel
 reads; after that only new logs are processed. See
 [`analysis/README.md`](analysis/README.md).
 
-## Corpus analytics (the part that isn't a BARAS clone)
+## Corpus analytics 
 
 Inside the app this is the **Deep Dive** tab. The same analytics also still run
 as a standalone browser-only page, which is the older front end and no longer
