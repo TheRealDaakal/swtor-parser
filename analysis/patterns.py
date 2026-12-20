@@ -40,7 +40,10 @@ from typing import Dict, List, Optional
 
 import storage
 
-DIGEST_VERSION = 1
+# Also bump when the corpus index's outcomes change (see corpus.CACHE_VERSION):
+# digests are keyed on file size+mtime, so a pull that has become a kill would
+# otherwise never get its digest. 2: the same five bosses.
+DIGEST_VERSION = 2
 DECISIVE = ("first", "chain", "contributing")
 
 MIN_WIPES = 6              # a boss needs at least this many wipes to be analysed
