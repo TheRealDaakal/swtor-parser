@@ -19,6 +19,7 @@ not just readable by a human.
 """
 
 import re
+from pathlib import Path
 from typing import Dict, List, Tuple
 
 # @Name#accountid -- name can contain almost anything (including spaces,
@@ -27,6 +28,20 @@ from typing import Dict, List, Tuple
 # so a pet's owner token (@Owner#id/PetName {id}:instanceid) is matched
 # correctly too, without also eating the pet's own name.
 _PLAYER_TOKEN_RE = re.compile(r"@[^\]|]*?#\d+")
+
+
+# What a scrubbed copy is called: "<original>_anonymized.txt", saved beside the
+# original -- i.e. usually inside CombatLogs, where the live reader has to know
+# not to mistake it for a session being played right now.
+ANONYMIZED_SUFFIX = "_anonymized"
+
+
+def anonymized_path(source: Path) -> Path:
+    return source.with_name(f"{source.stem}{ANONYMIZED_SUFFIX}{source.suffix}")
+
+
+def is_anonymized_copy(path) -> bool:
+    return Path(path).stem.endswith(ANONYMIZED_SUFFIX)
 
 
 def anonymize_lines(lines: List[str]) -> Tuple[List[str], Dict[str, str]]:

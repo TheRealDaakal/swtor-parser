@@ -999,14 +999,14 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                 })
 
             if u.path == "/api/anonymize_log":
-                from anonymize import anonymize_file
+                from anonymize import anonymize_file, anonymized_path
                 source = (body.get("path") or "").strip()
                 if not source:
                     return self._json({"error": "no file selected"}, 400)
                 source_path = Path(source)
                 if not source_path.exists():
                     return self._json({"error": "file not found"}, 404)
-                dest_path = source_path.with_name(f"{source_path.stem}_anonymized{source_path.suffix}")
+                dest_path = anonymized_path(source_path)
                 try:
                     name_map = anonymize_file(str(source_path), str(dest_path))
                 except OSError as exc:

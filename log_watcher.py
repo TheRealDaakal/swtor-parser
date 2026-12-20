@@ -16,7 +16,9 @@ import os
 import time
 import glob
 from pathlib import Path
-from typing import Iterator, Optional, Tuple
+from typing import Dict, Iterator, Optional, Tuple
+
+from anonymize import is_anonymized_copy
 
 DEFAULT_LOG_DIRS = [
     # Windows default install path
@@ -33,21 +35,55 @@ def find_log_dir() -> Optional[str]:
 
 
 def find_latest_log(log_dir: str) -> Optional[str]:
-    candidates = glob.glob(os.path.join(log_dir, "*.txt"))
+    # An anonymized copy is brand new on disk but holds an old session: never live.
+    candidates = [p for p in glob.glob(os.path.join(log_dir, "*.txt"))
+                  if not is_anonymized_copy(p)]
     if not candidates:
         return None
     return max(candidates, key=os.path.getmtime)
 
 
-def _count_existing_lines(path: str) -> int:
+def _existing_sizes(log_dir: str) -> Dict[str, int]:
+    sizes = {}
+    for path in glob.glob(os.path.join(log_dir, "*.txt")):
+        try:
+            sizes[path] = os.path.getsize(path)
+        except OSError:
+            pass
+    return sizes
+
+
+def _count_lines(path: str, size: int) -> int:
+    """Complete lines within the first `size` bytes."""
     count = 0
     with open(path, "rb") as f:
-        while True:
-            chunk = f.read(1024 * 1024)
+        while size > 0:
+            chunk = f.read(min(size, 1024 * 1024))
             if not chunk:
                 break
             count += chunk.count(b"\n")
+            size -= len(chunk)
     return count
+
+
+def _offset_after_lines(path: str, lines: int) -> Optional[int]:
+    """Byte offset just past the first `lines` lines, or None if the file has
+    fewer than that -- i.e. it isn't the file those lines were read from."""
+    if lines == 0:
+        return 0
+    offset = 0
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            here = chunk.count(b"\n")
+            if here < lines:
+                lines -= here
+                offset += len(chunk)
+                continue
+            at = -1
+            for _ in range(lines):
+                at = chunk.index(b"\n", at + 1)
+            return offset + at + 1
+    return None
 
 
 def find_last_area_entered_line(path: str) -> Optional[int]:
@@ -107,24 +143,37 @@ def watch_folder(log_dir: str, poll_interval: float = 0.25) -> Iterator[Tuple[st
     which is exactly the bug this replaced (reported live: "when I crash
     it stops the parser... need it to activate after a relog and crash").
 
-    Only the very first file ever opened is tailed from its end (the
-    normal "don't replay history from before the app started" startup
-    behaviour). Every subsequent file this switches to -- a newly
-    discovered rotation, or a truncated-and-replaced same-named file --
-    is read from byte 0 instead, because by definition none of its
-    content has been seen yet. Seeking to the end there would silently
+    No line is ever handed out twice, and nothing written before the app
+    started is handed out at all: each file is resumed just past the last
+    line already read from it, and whatever was in the folder at startup
+    counts as read. That covers the normal "don't replay history"
+    startup, and also coming BACK to a file -- if anything else in the
+    folder briefly becomes the newest (an old log re-saved in an editor,
+    say), returning to the live log used to replay the whole night as if
+    it were happening now, duplicating every pull and firing every alert.
+
+    A file that appears after startup, or one truncated and replaced in
+    place, is read from byte 0, because none of its content has been
+    seen yet. Seeking to the end there would silently
     drop whatever was already written in the (usually brief, but
     sometimes not -- see the crash+relog case) gap between the file
     appearing and this loop noticing it, which for a fresh post-relog
     session can include the AreaEntered line main.py relies on to
     identify the local player."""
+    startup_sizes = _existing_sizes(log_dir)
+    lines_read: Dict[str, int] = {}
     current_path = find_latest_log(log_dir)
     while current_path is None:
         time.sleep(1.0)
         current_path = find_latest_log(log_dir)
 
-    first_file = True
     while True:
+        line_number = lines_read.get(current_path)
+        if line_number is None:
+            line_number = _count_lines(current_path, startup_sizes.get(current_path, 0))
+        offset = _offset_after_lines(current_path, line_number)
+        if offset is None:  # shorter than what was read: replaced since
+            line_number = offset = 0
         # SWTOR writes combat logs as Windows-1252, not UTF-8 -- reading
         # them as UTF-8 doesn't just render accented player names wrong,
         # it silently drops the offending bytes entirely (e.g.
@@ -132,12 +181,7 @@ def watch_folder(log_dir: str, poll_interval: float = 0.25) -> Iterator[Tuple[st
         # for boss/timer rules whose target name has an accent.
         f = open(current_path, "r", encoding="cp1252", errors="replace")
         try:
-            if first_file:
-                line_number = _count_existing_lines(current_path)
-                f.seek(0, os.SEEK_END)
-                first_file = False
-            else:
-                line_number = 0
+            f.seek(offset)
             # Holds a line the game hasn't finished writing yet. readline()
             # on a file being appended to returns whatever bytes exist,
             # newline or not, so a line caught mid-write comes back as a
@@ -169,16 +213,19 @@ def watch_folder(log_dir: str, poll_interval: float = 0.25) -> Iterator[Tuple[st
                     continue
                 latest = find_latest_log(log_dir)
                 if latest and latest != current_path:
+                    lines_read[current_path] = line_number
                     current_path = latest
                     break
                 try:
                     if os.path.getsize(current_path) < f.tell():
-                        break  # truncated/replaced in place -- current_path unchanged
+                        lines_read[current_path] = 0  # truncated/replaced in place
+                        break
                 except OSError:
+                    lines_read[current_path] = line_number
                     break  # file disappeared entirely -- current_path unchanged
                 time.sleep(poll_interval)
         finally:
             f.close()
         # Falls through to the outer while True, which reopens current_path
-        # (either the newly-discovered file, or the same path re-read from
-        # scratch after truncation/a transient disappearance).
+        # (either the newly-discovered file, or the same path: from scratch
+        # after truncation, from where it left off after a disappearance).
