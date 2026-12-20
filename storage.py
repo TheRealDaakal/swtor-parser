@@ -26,6 +26,8 @@ lose everything already flushed to disk.
 import json
 import os
 import shutil
+import threading
+import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -49,13 +51,60 @@ def _rules_path() -> Path:
     return data_dir() / "timer_rules.json"
 
 
-def load_history() -> List[Encounter]:
+# Held across each read-modify-write of history.json: the history-writer
+# thread, a log import and the close-the-app path can all append at once, and
+# without it the slower one saves a list missing the other's pull.
+_history_lock = threading.RLock()
+
+
+def _retry_if_locked(action):
+    """Runs a file operation, retrying briefly: on Windows an antivirus or
+    indexer holding the file open for a moment makes it fail."""
+    for delay in (0.05, 0.2, 0.5):
+        try:
+            return action()
+        except PermissionError:
+            time.sleep(delay)
+    return action()
+
+
+def _read_history_rows() -> list:
+    """The raw rows on disk. A damaged file is moved aside, never treated as
+    an empty history: the next completed pull would then be saved over it, and
+    200 pulls were gone for good. Raises OSError if the file is there but
+    can't be read (or moved), so callers don't write over it either."""
     path = _history_path()
     if not path.exists():
         return []
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
+        rows = json.loads(_retry_if_locked(lambda: path.read_text(encoding="utf-8")))
+        if isinstance(rows, list):
+            return rows
+    except ValueError:  # bad JSON, or bytes that aren't even text
+        pass
+    aside = path.with_name(f"{path.name}.damaged-{time.strftime('%Y%m%d-%H%M%S')}")
+    _retry_if_locked(lambda: path.replace(aside))
+    print(f"history.json was damaged; kept it as {aside}")
+    return []
+
+
+def _write_history_rows(rows: list) -> None:
+    """All or nothing: writes a temp file and swaps it in, so being killed
+    part-way (a crash, or the updater's hard exit) leaves the old file."""
+    path = _history_path()
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(json.dumps(rows, indent=2))
+        f.flush()
+        os.fsync(f.fileno())
+    _retry_if_locked(lambda: os.replace(tmp, path))
+
+
+def load_history() -> List[Encounter]:
+    try:
+        with _history_lock:
+            raw = _read_history_rows()
+    except OSError:
         return []
     encounters = [Encounter.from_dict(d) for d in raw]
     _backfill_real_start_times(encounters)
@@ -141,22 +190,17 @@ def backup_history(suffix: str) -> Optional[Path]:
 
 def save_history(encounters: List[Encounter]) -> None:
     trimmed = encounters[-HISTORY_LIMIT:]
-    data = [e.to_dict() for e in trimmed]
-    _history_path().write_text(json.dumps(data, indent=2), encoding="utf-8")
+    with _history_lock:
+        _write_history_rows([e.to_dict() for e in trimmed])
 
 
 def append_history_entry(encounter: Encounter) -> None:
-    """Append one completed encounter without needing the full in-memory list."""
-    existing = []
-    path = _history_path()
-    if path.exists():
-        try:
-            existing = json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            existing = []
-    existing.append(encounter.to_dict())
-    existing = existing[-HISTORY_LIMIT:]
-    path.write_text(json.dumps(existing, indent=2), encoding="utf-8")
+    """Append one completed encounter without needing the full in-memory list.
+    Raises OSError, leaving the file alone, if it can't be read or written."""
+    with _history_lock:
+        rows = _read_history_rows()
+        rows.append(encounter.to_dict())
+        _write_history_rows(rows[-HISTORY_LIMIT:])
 
 
 def _parsely_settings_path() -> Path:

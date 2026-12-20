@@ -404,7 +404,10 @@ def main():
     # 10-player pull that vanished this exact way.
     completed = tracker.flush_current()
     if completed is not None:
-        storage.append_history_entry(completed)
+        try:
+            storage.append_history_entry(completed)
+        except OSError as exc:
+            print(f"couldn't save the last pull: {exc}")
 
 
 if __name__ == "__main__":
