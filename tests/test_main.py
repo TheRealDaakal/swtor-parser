@@ -178,7 +178,7 @@ def test_a_real_phase_transition_starts_an_is_alert_phase_timer(monkeypatch, tmp
                   effect_name="Damage {2}", amount="600000", target_hp="400000/1000000"),
     ]
 
-    def fake_watch_folder(log_dir, poll_interval=0.25):
+    def fake_watch_folder(log_dir, poll_interval=0.25, on_error=None):
         for i, raw in enumerate(lines, 1):
             yield (str(log_path), i, raw)
 
@@ -280,7 +280,7 @@ def test_pull_duration_and_boss_timers_survive_a_real_reader_pass(monkeypatch, t
         log_line("00:00:40.000", "@Player#1", effect_type="Event", effect_name="EnterCombat {1}"),
     ]
 
-    def fake_watch_folder(log_dir, poll_interval=0.25):
+    def fake_watch_folder(log_dir, poll_interval=0.25, on_error=None):
         for i, raw in enumerate(lines, 1):
             yield (str(log_path), i, raw)
 

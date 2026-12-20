@@ -7,7 +7,10 @@ the existing public behavior.
 
 import queue
 import threading
+import time
+import traceback
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Optional
 
 import storage
@@ -21,6 +24,43 @@ class StatusHolder:
 
     def __init__(self):
         self.text = "Waiting for combat log..."
+
+
+class ProblemLog:
+    """Where the live reader's errors go, so it can carry on past them.
+
+    Each distinct error is written once per run, with its traceback, to
+    errors.log in the app's data folder: the same bad line shape can turn up
+    thousands of times in a raid. The status text shows the running total."""
+
+    MAX_BYTES = 1_000_000
+
+    def __init__(self, status: StatusHolder, watching: str):
+        self._status = status
+        self._watching = watching
+        self._seen = set()
+        self.count = 0
+
+    def report(self, doing: str, exc: BaseException, line: str = "") -> None:
+        self.count += 1
+        path = Path(storage.data_dir()) / "errors.log"
+        self._status.text = (f"{self._watching} ({self.count} problem{'s' if self.count != 1 else ''} "
+                             f"skipped, details in {path})")
+        frames = traceback.extract_tb(exc.__traceback__)
+        where = (frames[-1].filename, frames[-1].lineno) if frames else None
+        key = (doing, type(exc), where)
+        if key in self._seen:
+            return
+        self._seen.add(key)
+        try:
+            too_big = path.exists() and path.stat().st_size > self.MAX_BYTES
+            with open(path, "w" if too_big else "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} v{__version__} while {doing}\n")
+                if line:
+                    f.write(f"line: {line.strip()[:500]}\n")
+                f.write("".join(traceback.format_exception(exc)) + "\n")
+        except OSError:
+            pass  # nowhere to write it; the status text still says so
 
 
 class UpdateHolder:
@@ -105,5 +145,5 @@ class HistoryWriter:
             encounter = self._queue.get()
             try:
                 storage.append_history_entry(encounter)
-            except OSError as exc:
+            except Exception as exc:  # or no later pull would be saved either
                 self._status.text = f"Failed to save a completed pull: {exc}"

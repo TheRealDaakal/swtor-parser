@@ -16,7 +16,7 @@ import os
 import time
 import glob
 from pathlib import Path
-from typing import Dict, Iterator, Optional, Tuple
+from typing import Callable, Dict, Iterator, Optional, Tuple
 
 from anonymize import is_anonymized_copy
 
@@ -40,7 +40,14 @@ def find_latest_log(log_dir: str) -> Optional[str]:
                   if not is_anonymized_copy(p)]
     if not candidates:
         return None
-    return max(candidates, key=os.path.getmtime)
+    return max(candidates, key=_modified)
+
+
+def _modified(path: str) -> float:
+    try:
+        return os.path.getmtime(path)
+    except OSError:  # archived or deleted since it was listed
+        return -1.0
 
 
 def _existing_sizes(log_dir: str) -> Dict[str, int]:
@@ -128,7 +135,12 @@ def find_local_player_name(path: str) -> Optional[str]:
     return last_match
 
 
-def watch_folder(log_dir: str, poll_interval: float = 0.25) -> Iterator[Tuple[str, int, str]]:
+# Failed reads in a row (5 s at the default poll) before it's worth mentioning.
+FAILURES_BEFORE_REPORT = 20
+
+
+def watch_folder(log_dir: str, poll_interval: float = 0.25,
+                 on_error: Optional[Callable[[OSError], None]] = None) -> Iterator[Tuple[str, int, str]]:
     """Continuously watches log_dir, always tailing whichever file is
     currently the newest (SWTOR starts a new log file each session --
     including after a game crash + relog, which is exactly when picking
@@ -159,7 +171,11 @@ def watch_folder(log_dir: str, poll_interval: float = 0.25) -> Iterator[Tuple[st
     sometimes not -- see the crash+relog case) gap between the file
     appearing and this loop noticing it, which for a fresh post-relog
     session can include the AreaEntered line main.py relies on to
-    identify the local player."""
+    identify the local player.
+
+    A file that can't be opened or read right now (locked, moved, deleted) is
+    retried until it can, from the same line. on_error is told once if that
+    goes on for more than a moment."""
     startup_sizes = _existing_sizes(log_dir)
     lines_read: Dict[str, int] = {}
     current_path = find_latest_log(log_dir)
@@ -167,65 +183,74 @@ def watch_folder(log_dir: str, poll_interval: float = 0.25) -> Iterator[Tuple[st
         time.sleep(1.0)
         current_path = find_latest_log(log_dir)
 
+    failures = 0
     while True:
-        line_number = lines_read.get(current_path)
-        if line_number is None:
-            line_number = _count_lines(current_path, startup_sizes.get(current_path, 0))
-        offset = _offset_after_lines(current_path, line_number)
-        if offset is None:  # shorter than what was read: replaced since
-            line_number = offset = 0
-        # SWTOR writes combat logs as Windows-1252, not UTF-8 -- reading
-        # them as UTF-8 doesn't just render accented player names wrong,
-        # it silently drops the offending bytes entirely (e.g.
-        # "Daust\xe9n" -> "Daustn"), which also breaks exact-name matching
-        # for boss/timer rules whose target name has an accent.
-        f = open(current_path, "r", encoding="cp1252", errors="replace")
+        line_number = None
         try:
-            f.seek(offset)
-            # Holds a line the game hasn't finished writing yet. readline()
-            # on a file being appended to returns whatever bytes exist,
-            # newline or not, so a line caught mid-write comes back as a
-            # fragment and the REST of it arrives on a later poll. Counting
-            # each fragment as its own line inflates line_number, and the
-            # error is permanent for the rest of the session: every
-            # subsequent pull's recorded (start_line, end_line) is shifted
-            # further past where it really is.
-            #
-            # Measured on a real history: the last pulls of each session
-            # referenced lines beyond the end of the file they name -- 1,082
-            # lines over on one night, 892 on another, 407 on a third,
-            # always growing through the session and always fine at its
-            # start. That silently breaks Deep Dive for exactly the pulls
-            # people care most about, the kills at the end of a raid night,
-            # because re-reading that range finds nothing there.
-            partial = ""
-            while True:
-                line = f.readline()
-                if line:
-                    partial += line
-                    if not partial.endswith("\n"):
-                        # Still mid-write. Don't number it, don't emit it --
-                        # wait for the rest rather than parse half a line.
+            line_number = lines_read.get(current_path)
+            if line_number is None:
+                line_number = _count_lines(current_path, startup_sizes.get(current_path, 0))
+            offset = _offset_after_lines(current_path, line_number)
+            if offset is None:  # shorter than what was read: replaced since
+                line_number = offset = 0
+            # SWTOR writes combat logs as Windows-1252, not UTF-8 -- reading
+            # them as UTF-8 doesn't just render accented player names wrong,
+            # it silently drops the offending bytes entirely (e.g.
+            # "Daust\xe9n" -> "Daustn"), which also breaks exact-name matching
+            # for boss/timer rules whose target name has an accent.
+            with open(current_path, "r", encoding="cp1252", errors="replace") as f:
+                f.seek(offset)
+                failures = 0
+                # Holds a line the game hasn't finished writing yet. readline()
+                # on a file being appended to returns whatever bytes exist,
+                # newline or not, so a line caught mid-write comes back as a
+                # fragment and the REST of it arrives on a later poll. Counting
+                # each fragment as its own line inflates line_number, and the
+                # error is permanent for the rest of the session: every
+                # subsequent pull's recorded (start_line, end_line) is shifted
+                # further past where it really is.
+                #
+                # Measured on a real history: the last pulls of each session
+                # referenced lines beyond the end of the file they name -- 1,082
+                # lines over on one night, 892 on another, 407 on a third,
+                # always growing through the session and always fine at its
+                # start. That silently breaks Deep Dive for exactly the pulls
+                # people care most about, the kills at the end of a raid night,
+                # because re-reading that range finds nothing there.
+                partial = ""
+                while True:
+                    line = f.readline()
+                    if line:
+                        partial += line
+                        if not partial.endswith("\n"):
+                            # Still mid-write. Don't number it, don't emit it --
+                            # wait for the rest rather than parse half a line.
+                            continue
+                        line_number += 1
+                        yield current_path, line_number, partial
+                        partial = ""
                         continue
-                    line_number += 1
-                    yield current_path, line_number, partial
-                    partial = ""
-                    continue
-                latest = find_latest_log(log_dir)
-                if latest and latest != current_path:
-                    lines_read[current_path] = line_number
-                    current_path = latest
-                    break
-                try:
-                    if os.path.getsize(current_path) < f.tell():
-                        lines_read[current_path] = 0  # truncated/replaced in place
+                    latest = find_latest_log(log_dir)
+                    if latest and latest != current_path:
+                        lines_read[current_path] = line_number
+                        current_path = latest
                         break
-                except OSError:
-                    lines_read[current_path] = line_number
-                    break  # file disappeared entirely -- current_path unchanged
-                time.sleep(poll_interval)
-        finally:
-            f.close()
+                    try:
+                        if os.path.getsize(current_path) < f.tell():
+                            lines_read[current_path] = 0  # truncated/replaced in place
+                            break
+                    except OSError:
+                        lines_read[current_path] = line_number
+                        break  # file disappeared entirely -- current_path unchanged
+                    time.sleep(poll_interval)
+        except OSError as exc:
+            if line_number is not None:
+                lines_read[current_path] = line_number
+            failures += 1
+            if failures == FAILURES_BEFORE_REPORT and on_error is not None:
+                on_error(exc)
+            time.sleep(poll_interval)
+            current_path = find_latest_log(log_dir) or current_path
         # Falls through to the outer while True, which reopens current_path
         # (either the newly-discovered file, or the same path: from scratch
         # after truncation, from where it left off after a disappearance).

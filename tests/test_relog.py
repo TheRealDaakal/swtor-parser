@@ -55,7 +55,7 @@ def play(monkeypatch, tmp_path, sim_clock):
     def run(*files):
         for name, lines in files:
             (tmp_path / name).write_text("\n".join(lines) + "\n", encoding="cp1252")
-        monkeypatch.setattr(log_watcher, "watch_folder", lambda _dir: (
+        monkeypatch.setattr(log_watcher, "watch_folder", lambda _dir, on_error=None: (
             (str(tmp_path / name), n, raw) for name, lines in files for n, raw in enumerate(lines, 1)))
         boss = _definition_from_dict({
             "id": "b", "name": "Test Boss", "boss_names": ["Test Boss"],

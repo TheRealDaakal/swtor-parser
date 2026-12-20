@@ -142,7 +142,11 @@ class StatsTracker:
             if self.current.area_entered_line is None:
                 self.current.area_entered_line = self.last_area_entered_line
 
-            self.current.apply(event, at_time=at_time, real_time=real_time)
+            try:
+                self.current.apply(event, at_time=at_time, real_time=real_time)
+            except Exception as exc:
+                exc.completed_pull = completed  # already rolled over: still needs saving
+                raise
             return completed
 
     def flush_current(self) -> Optional[Encounter]:

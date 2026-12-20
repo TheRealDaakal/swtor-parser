@@ -39,6 +39,7 @@ from gui import OverlayManager
 from app_runtime import (
     CharacterSettingsHolder,
     HistoryWriter,
+    ProblemLog,
     StatusHolder,
     UpdateHolder,
     archive_old_logs_once,
@@ -72,111 +73,144 @@ def background_reader(
     character_settings: "CharacterSettingsHolder",
 ):
     status.text = f"Watching: {log_dir}"
+    problems = ProblemLog(status, status.text)
     log_clock = LogClock()
     midnight_epoch = None  # real Unix epoch of this file's own midnight, for real_time below
+    raw_line = ""
+
+    def safely(doing, func, *args, **kwargs):
+        """One broken part must not take the others, or the rest of the night,
+        down with it."""
+        try:
+            return func(*args, **kwargs)
+        except Exception as exc:
+            problems.report(doing, exc, raw_line)
+            return None
 
     def pull_ended(completed):
         if completed is not None:
             history_writer.submit(completed)
-        boss_state.reset()
-        hot_tracker.reset()
-        aggro_tracker.reset()
-        resource_tracker.reset()
-        timer_engine.clear_boss_timers()
+        for part in (boss_state, hot_tracker, aggro_tracker, resource_tracker):
+            safely("resetting for the next pull", part.reset)
+        safely("clearing boss timers", timer_engine.clear_boss_timers)
 
-    try:
-        for path, line_number, raw_line in log_watcher.watch_folder(log_dir):
-            if path != tracker.current_log_path:
-                # A new file ends whatever pull was in progress (crash + relog).
-                pull_ended(tracker.set_log_path(path))
-                backfilled = log_watcher.find_last_area_entered_line(path)
-                if backfilled is not None:
-                    tracker.last_area_entered_line = backfilled
-                    tracker.current.area_entered_line = backfilled
-                # Every file, not just the first: a relog may be onto another
-                # character.
-                seeded_name = log_watcher.find_local_player_name(path)
-                if seeded_name is not None:
-                    boss_state.local_player_name = seeded_name
-                # A new file's timestamps aren't comparable to the old
-                # file's (different session, possibly a different day) --
-                # fresh clock per file, exactly like the offline replay path
-                # (analysis/corpus.py's replay_pulls) uses.
-                log_clock = LogClock()
-                date_str, _time_str = session_datetime(os.path.basename(path))
-                midnight_epoch = (
-                    time.mktime(datetime.strptime(date_str, "%Y-%m-%d").timetuple())
-                    if date_str else None
-                )
-            event = parse_line(raw_line, line_number=line_number)
-            if event is not None:
-                character_settings.sync_for_character(boss_state.local_player_name)
+    def switch_file(path):
+        nonlocal log_clock, midnight_epoch
+        # A new file ends whatever pull was in progress (crash + relog).
+        pull_ended(tracker.set_log_path(path))
+        # A new file's timestamps aren't comparable to the old
+        # file's (different session, possibly a different day) --
+        # fresh clock per file, exactly like the offline replay path
+        # (analysis/corpus.py's replay_pulls) uses.
+        log_clock = LogClock()
+        date_str, _time_str = session_datetime(os.path.basename(path))
+        midnight_epoch = (
+            time.mktime(datetime.strptime(date_str, "%Y-%m-%d").timetuple())
+            if date_str else None
+        )
+        backfilled = safely("finding the zone", log_watcher.find_last_area_entered_line, path)
+        if backfilled is not None:
+            tracker.last_area_entered_line = backfilled
+            tracker.current.area_entered_line = backfilled
+        # Every file, not just the first: a relog may be onto another
+        # character.
+        seeded_name = safely("finding your character", log_watcher.find_local_player_name, path)
+        if seeded_name is not None:
+            boss_state.local_player_name = seeded_name
 
-                # Pull-boundary/duration math runs on the log's own embedded
-                # timestamps, not wall-clock -- the same clock the offline
-                # replay path uses. Wall-clock was tried here and pulled
-                # back out: log_watcher.watch_folder() drains any lines
-                # already sitting in the file in a tight loop (it only
-                # sleeps once it's caught up), so whenever there's a
-                # backlog -- which is routine, not rare -- the real
-                # wall-clock gap between consecutive feed() calls is near
-                # zero even though the lines' own timestamps span several
-                # real seconds. A wall-clock-based (or wall-clock-hybrid)
-                # "now" reads that as almost no time passing, which starves
-                # the 30s/8s/4s rollover thresholds and can leave a pull
-                # never closing out. Log-timestamps don't have that problem
-                # by construction: they're what really happened in-game,
-                # regardless of how fast this loop happens to be reading.
-                at_time = log_clock(event.timestamp or "")
-                real_time = midnight_epoch + at_time if midnight_epoch is not None else None
+    def feed_boss(event):
+        had_phase = boss_state.active_phase_id is not None
+        change = boss_state.feed(event, timer_engine=timer_engine)
+        if change is not None and had_phase:
+            # `had_phase` above: the FIRST phase is assigned the moment
+            # the boss is recognized, which is just "the fight started",
+            # not a transition worth calling out -- and 133 of 163
+            # bosses name it something generic ("Main", "Phase 1"), so
+            # it was announcing "Main" on every single pull.
+            # Reuses the same is_alert/voice_alert pipeline authored
+            # boss timers already get (timers.py's start_timer ->
+            # audio.speak) -- a phase change just starts one of
+            # those automatically instead of requiring every boss
+            # definition to hand-author a phase_entered timer for it.
+            timer_engine.start_timer(
+                change.phase_name, PHASE_ALERT_SECONDS,
+                voice_alert=True, category="phase", is_alert=True,
+                # so muting an encounter silences its phase
+                # callouts too, not just its mechanic timers
+                boss_id=change.boss_id,
+            )
 
-                completed = tracker.feed(event, at_time=at_time, real_time=real_time)
-                if completed is not None:
-                    # Reset BEFORE feeding, not after: the event that rolls a
-                    # pull over is the FIRST event of the NEXT one (usually
-                    # its EnterCombat). Resetting afterwards fed it into the
-                    # previous pull's state and then immediately wiped what it
-                    # had just recorded -- which threw away the new pull's
-                    # combat-start marker that combat_start-triggered timers
-                    # are counted from (see
-                    # BossEncounterState._fire_combat_start_timers). The
-                    # offline replay path (analysis/corpus.py's replay_pulls)
-                    # has always reset in this order.
-                    pull_ended(completed)
-                timer_engine.tick()  # prune/detect expiries before boss_state reads them
-                had_phase = boss_state.active_phase_id is not None
-                change = boss_state.feed(event, timer_engine=timer_engine)
-                if change is not None and had_phase:
-                    # `had_phase` above: the FIRST phase is assigned the moment
-                    # the boss is recognized, which is just "the fight started",
-                    # not a transition worth calling out -- and 133 of 163
-                    # bosses name it something generic ("Main", "Phase 1"), so
-                    # it was announcing "Main" on every single pull.
-                    # Reuses the same is_alert/voice_alert pipeline authored
-                    # boss timers already get (timers.py's start_timer ->
-                    # audio.speak) -- a phase change just starts one of
-                    # those automatically instead of requiring every boss
-                    # definition to hand-author a phase_entered timer for it.
-                    timer_engine.start_timer(
-                        change.phase_name, PHASE_ALERT_SECONDS,
-                        voice_alert=True, category="phase", is_alert=True,
-                        # so muting an encounter silences its phase
-                        # callouts too, not just its mechanic timers
-                        boss_id=change.boss_id,
-                    )
-                timer_engine.feed(
-                    event, boss_id=boss_state.active_boss and boss_state.active_boss.id,
-                    phase_id=boss_state.active_phase_id,
-                    local_player_name=boss_state.local_player_name,
-                    alacrity_pct=character_settings.alacrity_pct,
-                )
-                hot_tracker.feed(event, local_player_name=boss_state.local_player_name,
-                                  alacrity_pct=character_settings.alacrity_pct)
-                taunt_tracker.feed(event, local_player_name=boss_state.local_player_name)
-                resource_tracker.feed(event, local_player_name=boss_state.local_player_name)
-                area_switcher.feed(event)
-    except Exception as exc:  # keep the app alive even if the reader dies
-        status.text = f"Reader error: {exc}"
+    def handle(event):
+        safely("loading character settings", character_settings.sync_for_character,
+               boss_state.local_player_name)
+
+        # Pull-boundary/duration math runs on the log's own embedded
+        # timestamps, not wall-clock -- the same clock the offline
+        # replay path uses. Wall-clock was tried here and pulled
+        # back out: log_watcher.watch_folder() drains any lines
+        # already sitting in the file in a tight loop (it only
+        # sleeps once it's caught up), so whenever there's a
+        # backlog -- which is routine, not rare -- the real
+        # wall-clock gap between consecutive feed() calls is near
+        # zero even though the lines' own timestamps span several
+        # real seconds. A wall-clock-based (or wall-clock-hybrid)
+        # "now" reads that as almost no time passing, which starves
+        # the 30s/8s/4s rollover thresholds and can leave a pull
+        # never closing out. Log-timestamps don't have that problem
+        # by construction: they're what really happened in-game,
+        # regardless of how fast this loop happens to be reading.
+        at_time = log_clock(event.timestamp or "")
+        real_time = midnight_epoch + at_time if midnight_epoch is not None else None
+
+        try:
+            completed = tracker.feed(event, at_time=at_time, real_time=real_time)
+        except Exception as exc:
+            problems.report("adding up the pull", exc, raw_line)
+            completed = getattr(exc, "completed_pull", None)
+        if completed is not None:
+            # Reset BEFORE feeding, not after: the event that rolls a
+            # pull over is the FIRST event of the NEXT one (usually
+            # its EnterCombat). Resetting afterwards fed it into the
+            # previous pull's state and then immediately wiped what it
+            # had just recorded -- which threw away the new pull's
+            # combat-start marker that combat_start-triggered timers
+            # are counted from (see
+            # BossEncounterState._fire_combat_start_timers). The
+            # offline replay path (analysis/corpus.py's replay_pulls)
+            # has always reset in this order.
+            pull_ended(completed)
+        # prune/detect expiries before boss_state reads them
+        safely("updating timers", timer_engine.tick)
+        safely("following the boss", feed_boss, event)
+        safely(
+            "starting timers", timer_engine.feed,
+            event, boss_id=boss_state.active_boss and boss_state.active_boss.id,
+            phase_id=boss_state.active_phase_id,
+            local_player_name=boss_state.local_player_name,
+            alacrity_pct=character_settings.alacrity_pct,
+        )
+        safely("tracking HoTs", hot_tracker.feed, event,
+               local_player_name=boss_state.local_player_name,
+               alacrity_pct=character_settings.alacrity_pct)
+        safely("tracking taunts", taunt_tracker.feed, event,
+               local_player_name=boss_state.local_player_name)
+        safely("tracking resources", resource_tracker.feed, event,
+               local_player_name=boss_state.local_player_name)
+        safely("switching profile", area_switcher.feed, event)
+
+    while True:
+        try:
+            for path, line_number, raw_line in log_watcher.watch_folder(
+                    log_dir, on_error=lambda exc: problems.report("opening the log", exc)):
+                if path != tracker.current_log_path:
+                    safely("opening a new log", switch_file, path)
+                event = safely("reading a line", parse_line, raw_line, line_number=line_number)
+                if event is not None:
+                    safely("handling a line", handle, event)
+            return
+        except Exception as exc:
+            problems.report("watching the log folder", exc)
+            time.sleep(1.0)
 
 
 class Api:
