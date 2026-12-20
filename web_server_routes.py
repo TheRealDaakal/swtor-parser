@@ -1049,9 +1049,7 @@ def make_handler(tracker, timer_engine, boss_state, taunt_tracker, overlay_manag
                     return self._json({"error": f"invalid encounter definition: {exc}"}, 400)
                 user_boss_dir.mkdir(parents=True, exist_ok=True)
                 already_custom = (user_boss_dir / f"{enc_id}.json").exists()
-                (user_boss_dir / f"{enc_id}.json").write_text(
-                    json.dumps(body, indent=2), encoding="utf-8"
-                )
+                storage.save_json(user_boss_dir / f"{enc_id}.json", body)
                 # Remember which bundled version this copy came from, the first
                 # time only -- later edits are still based on that version.
                 bundled_file = _definition_file(enc_id, bundled_boss_dir)

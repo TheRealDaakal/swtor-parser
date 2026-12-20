@@ -120,9 +120,7 @@ class CharacterSettingsHolder:
         """Update the live value and persist it for the active character."""
         self.alacrity_pct = pct
         if self._character:
-            layout = storage.load_overlay_layout(self._character)
-            layout["alacrity_pct"] = pct
-            storage.save_overlay_layout(layout, character=self._character)
+            storage.save_overlay_layout({"alacrity_pct": pct}, character=self._character)
 
     @property
     def character(self) -> Optional[str]:

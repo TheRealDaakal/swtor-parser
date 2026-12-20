@@ -883,7 +883,7 @@ def _definition_from_dict(data: dict) -> BossDefinition:
 def _load_one(path: Path) -> Optional[BossDefinition]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
+    except (ValueError, OSError):
         return None
     try:
         return _definition_from_dict(data)

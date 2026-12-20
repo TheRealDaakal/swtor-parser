@@ -18,11 +18,11 @@ Files:
                              "default" entry used before the local player
                              is known yet
 
-Writes are append-friendly: save_history_entry() appends one encounter
-without rewriting rules, and vice versa, so a crash mid-session doesn't
-lose everything already flushed to disk.
+Every file is saved all-or-nothing (_write_json), and one that turns out to
+be damaged is moved aside, never overwritten (_read_json).
 """
 
+import functools
 import json
 import os
 import shutil
@@ -68,42 +68,72 @@ def _retry_if_locked(action):
     return action()
 
 
-def _read_history_rows() -> list:
-    """The raw rows on disk. A damaged file is moved aside, never treated as
-    an empty history: the next completed pull would then be saved over it, and
-    200 pulls were gone for good. Raises OSError if the file is there but
-    can't be read (or moved), so callers don't write over it either."""
-    path = _history_path()
+def _read_json(path: Path, shape: type):
+    """The file's contents, or an empty `shape` (dict/list) if there is none.
+    A damaged file is moved aside, never just treated as empty: the next save
+    would then replace everything that was in it -- 200 pulls, or every
+    character's overlay layout. Raises OSError if the file is there but can't
+    be read (or moved), so a caller about to save doesn't write over it."""
     if not path.exists():
-        return []
+        return shape()
     try:
-        rows = json.loads(_retry_if_locked(lambda: path.read_text(encoding="utf-8")))
-        if isinstance(rows, list):
-            return rows
+        data = json.loads(_retry_if_locked(lambda: path.read_text(encoding="utf-8")))
+        if isinstance(data, shape):
+            return data
     except ValueError:  # bad JSON, or bytes that aren't even text
         pass
     aside = path.with_name(f"{path.name}.damaged-{time.strftime('%Y%m%d-%H%M%S')}")
     _retry_if_locked(lambda: path.replace(aside))
-    print(f"history.json was damaged; kept it as {aside}")
-    return []
+    print(f"{path.name} was damaged; kept it as {aside}")
+    return shape()
 
 
-def _write_history_rows(rows: list) -> None:
+def _write_json(path: Path, data) -> None:
     """All or nothing: writes a temp file and swaps it in, so being killed
     part-way (a crash, or the updater's hard exit) leaves the old file."""
-    path = _history_path()
+    text = json.dumps(data, indent=2)
     tmp = path.with_name(path.name + ".tmp")
     with open(tmp, "w", encoding="utf-8") as f:
-        f.write(json.dumps(rows, indent=2))
+        f.write(text)
         f.flush()
         os.fsync(f.fileno())
     _retry_if_locked(lambda: os.replace(tmp, path))
 
 
+# For every settings file. Separate from history's, whose saves are much
+# bigger: moving an overlay shouldn't wait for one.
+_settings_lock = threading.RLock()
+
+
+def _settings_update(func):
+    """Holds the lock across a whole read-modify-write: the overlay thread, the
+    web UI and the log reader all save settings, some to the same file."""
+    @functools.wraps(func)
+    def locked(*args, **kwargs):
+        with _settings_lock:
+            return func(*args, **kwargs)
+    return locked
+
+
+def _load_settings(path: Path, shape: type = dict):
+    """_read_json for loading: a file that can't be read right now gives the
+    defaults rather than stopping the app from starting."""
+    try:
+        with _settings_lock:
+            return _read_json(path, shape)
+    except OSError:
+        return shape()
+
+
+@_settings_update
+def save_json(path: Path, data) -> None:
+    _write_json(path, data)
+
+
 def load_history() -> List[Encounter]:
     try:
         with _history_lock:
-            raw = _read_history_rows()
+            raw = _read_json(_history_path(), list)
     except OSError:
         return []
     encounters = [Encounter.from_dict(d) for d in raw]
@@ -191,16 +221,16 @@ def backup_history(suffix: str) -> Optional[Path]:
 def save_history(encounters: List[Encounter]) -> None:
     trimmed = encounters[-HISTORY_LIMIT:]
     with _history_lock:
-        _write_history_rows([e.to_dict() for e in trimmed])
+        _write_json(_history_path(), [e.to_dict() for e in trimmed])
 
 
 def append_history_entry(encounter: Encounter) -> None:
     """Append one completed encounter without needing the full in-memory list.
     Raises OSError, leaving the file alone, if it can't be read or written."""
     with _history_lock:
-        rows = _read_history_rows()
+        rows = _read_json(_history_path(), list)
         rows.append(encounter.to_dict())
-        _write_history_rows(rows[-HISTORY_LIMIT:])
+        _write_json(_history_path(), rows[-HISTORY_LIMIT:])
 
 
 def _parsely_settings_path() -> Path:
@@ -212,23 +242,17 @@ def load_parsely_settings() -> dict:
     Note: password is stored in plaintext locally, same tradeoff BARAS itself
     makes for this -- there's no more secure option without a proper OS
     keychain integration."""
-    path = _parsely_settings_path()
     defaults = {
         "username": "", "password": "", "guild": "",
         "guild_log": False, "visibility": 1,
     }
-    if not path.exists():
-        return defaults
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return defaults
+    data = _load_settings(_parsely_settings_path())
     defaults.update(data)
     return defaults
 
 
 def save_parsely_settings(settings: dict) -> None:
-    _parsely_settings_path().write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    save_json(_parsely_settings_path(), settings)
 
 
 def _cleanup_settings_path() -> Path:
@@ -240,20 +264,14 @@ def load_cleanup_settings() -> dict:
     timestamp string or None). 0 disables archiving entirely -- a fresh
     install shouldn't start silently gzipping files the user never asked
     to have touched, so this is the explicit default."""
-    path = _cleanup_settings_path()
     defaults = {"retention_days": 0, "last_run": None}
-    if not path.exists():
-        return defaults
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return defaults
+    data = _load_settings(_cleanup_settings_path())
     defaults.update(data)
     return defaults
 
 
 def save_cleanup_settings(settings: dict) -> None:
-    _cleanup_settings_path().write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    save_json(_cleanup_settings_path(), settings)
 
 
 def _hotkey_settings_path() -> Path:
@@ -264,20 +282,13 @@ def load_hotkey_settings() -> dict:
     """{"lock": "ctrl+alt+l" | None} -- the global hotkey that toggles the
     overlay lock. None (the default) means no hotkey is registered at all;
     see hotkeys.py for why it's opt-in."""
-    path = _hotkey_settings_path()
-    try:
-        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    except (json.JSONDecodeError, OSError):
-        data = {}
-    lock = data.get("lock") if isinstance(data, dict) else None
+    lock = _load_settings(_hotkey_settings_path()).get("lock")
     return {"lock": lock if isinstance(lock, str) and lock.strip() else None}
 
 
 def save_hotkey_settings(settings: dict) -> None:
     lock = settings.get("lock")
-    _hotkey_settings_path().write_text(
-        json.dumps({"lock": lock if isinstance(lock, str) and lock.strip() else None}, indent=2),
-        encoding="utf-8")
+    save_json(_hotkey_settings_path(), {"lock": lock if isinstance(lock, str) and lock.strip() else None})
 
 
 def _timer_prefs_path() -> Path:
@@ -318,16 +329,12 @@ def load_timer_prefs() -> dict:
     """Per-timer preferences layered over bundled boss definitions -- see
     boss_definitions.apply_timer_prefs for why they're stored apart from the
     definition files."""
-    path = _timer_prefs_path()
-    try:
-        return _clean_timer_prefs(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else {}
-    except (json.JSONDecodeError, OSError):
-        return {}
+    return _clean_timer_prefs(_load_settings(_timer_prefs_path()))
 
 
 def save_timer_prefs(prefs: dict) -> dict:
     clean = _clean_timer_prefs(prefs)
-    _timer_prefs_path().write_text(json.dumps(clean, indent=2), encoding="utf-8")
+    save_json(_timer_prefs_path(), clean)
     return clean
 
 
@@ -340,18 +347,12 @@ def load_bundled_bases() -> dict:
     copy was made from} -- lets the app say "the bundled version has changed
     since you customised this". Absent for copies made before this existed;
     those can't be compared, so nothing is claimed about them."""
-    path = _bundled_bases_path()
-    try:
-        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    except (json.JSONDecodeError, OSError):
-        return {}
-    if not isinstance(data, dict):
-        return {}
+    data = _load_settings(_bundled_bases_path())
     return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
 
 
 def save_bundled_bases(bases: dict) -> None:
-    _bundled_bases_path().write_text(json.dumps(bases, indent=2), encoding="utf-8")
+    save_json(_bundled_bases_path(), bases)
 
 
 def _audio_settings_path() -> Path:
@@ -368,7 +369,6 @@ def load_audio_settings() -> dict:
     every few seconds with no in-app way to turn them down, only Windows'
     own volume mixer -- this is the settings audio.py's speak()/play_wav()
     are gated on (see audio.set_mute_settings)."""
-    path = _audio_settings_path()
     defaults = {
         "muted": False,
         "category_muted": {"boss": False, "custom": False, "phase": False},
@@ -381,12 +381,7 @@ def load_audio_settings() -> dict:
         # doesn't balloon to 163 entries on a fresh install.
         "encounter_muted": {},
     }
-    if not path.exists():
-        return defaults
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return defaults
+    data = _load_settings(_audio_settings_path())
     merged_categories = dict(defaults["category_muted"])
     merged_categories.update(data.get("category_muted", {}))
     merged_layers = dict(defaults["layer_muted"])
@@ -399,19 +394,12 @@ def load_audio_settings() -> dict:
 
 
 def save_audio_settings(settings: dict) -> None:
-    _audio_settings_path().write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    save_json(_audio_settings_path(), settings)
 
 
 def load_timer_rules() -> List[TimerRule]:
-    path = _rules_path()
-    if not path.exists():
-        return []
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return []
     rules = []
-    for d in raw:
+    for d in _load_settings(_rules_path(), list):
         rules.append(
             TimerRule(
                 keyword=d["keyword"],
@@ -445,7 +433,7 @@ def save_timer_rules(rules: List[TimerRule]) -> None:
         }
         for r in rules
     ]
-    _rules_path().write_text(json.dumps(data, indent=2), encoding="utf-8")
+    save_json(_rules_path(), data)
 
 
 def _overlay_layout_path() -> Path:
@@ -468,15 +456,13 @@ def _read_overlay_layout_root() -> dict:
     on disk, migrating an old flat single-layout file (or one saved before
     "profiles" existed) in place on first read so every caller -- per-
     character load/save and the named-profile functions below -- sees the
-    same shape without repeating the migration logic."""
+    same shape without repeating the migration logic. Raises OSError if the
+    file can't be read: every save rewrites all of it, so carrying on with an
+    empty one would wipe the other characters and profiles."""
     path = _overlay_layout_path()
     if not path.exists():
         return {"default": {}, "characters": {}, "profiles": {}}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return {"default": {}, "characters": {}, "profiles": {}}
-
+    data = _read_json(path, dict)
     changed = False
     if "characters" not in data and "frames" in data:
         # Old flat single-layout file -- migrate in place, once, on read.
@@ -493,14 +479,23 @@ def _read_overlay_layout_root() -> dict:
         changed = True
     if changed:
         try:
-            path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            _write_json(path, data)
         except OSError:
             pass
     return data
 
 
+def _load_overlay_layout_root() -> dict:
+    """_read_overlay_layout_root for callers that aren't about to save."""
+    try:
+        with _settings_lock:
+            return _read_overlay_layout_root()
+    except OSError:
+        return {"default": {}, "characters": {}, "profiles": {}}
+
+
 def _write_overlay_layout_root(data: dict) -> None:
-    _overlay_layout_path().write_text(json.dumps(data, indent=2), encoding="utf-8")
+    _write_json(_overlay_layout_path(), data)
 
 
 def load_overlay_layout(character: Optional[str] = None) -> dict:
@@ -512,7 +507,7 @@ def load_overlay_layout(character: Optional[str] = None) -> dict:
     checkboxes read on startup to decide which boxes start ticked -- this
     is both the position store and the "what was open" store, so there's
     one source of truth instead of two files that could disagree."""
-    data = _read_overlay_layout_root()
+    data = _load_overlay_layout_root()
     if character:
         # A specific character with no saved layout yet gets clean empty
         # defaults -- NOT the "default" slot's frames, which would mean a
@@ -522,12 +517,16 @@ def load_overlay_layout(character: Optional[str] = None) -> dict:
     return _normalize_layout(data["default"])
 
 
+@_settings_update
 def save_overlay_layout(layout: dict, character: Optional[str] = None) -> None:
+    """Saves the parts given; any other part already saved is kept. The overlay
+    side doesn't know about alacrity_pct, and used to erase it every time a
+    frame was moved."""
     data = _read_overlay_layout_root()
     if character:
-        data["characters"][character] = layout
+        data["characters"][character] = {**data["characters"].get(character, {}), **layout}
     else:
-        data["default"] = layout
+        data["default"] = {**data["default"], **layout}
     _write_overlay_layout_root(data)
 
 
@@ -566,9 +565,10 @@ def load_auto_profile_rules() -> list:
     """Ordered rules for auto_profile.AreaProfileSwitcher: zone into an
     instance matching a rule's group size/difficulty and that profile is
     applied. Stored alongside the profiles themselves."""
-    return _clean_auto_rules(_read_overlay_layout_root().get("auto_rules", []))
+    return _clean_auto_rules(_load_overlay_layout_root().get("auto_rules", []))
 
 
+@_settings_update
 def save_auto_profile_rules(rules) -> list:
     data = _read_overlay_layout_root()
     data["auto_rules"] = _clean_auto_rules(rules)
@@ -580,24 +580,29 @@ def list_overlay_profiles() -> list:
     """Names of saved overlay profiles (e.g. "Healing", "DPS Burn"),
     sorted -- a named, hand-saved snapshot a player switches to on
     purpose, distinct from the automatic per-character layout above."""
-    return sorted(_read_overlay_layout_root()["profiles"].keys())
+    return sorted(_load_overlay_layout_root()["profiles"].keys())
 
 
 def load_overlay_profile(name: str) -> Optional[dict]:
     """Returns the saved layout for a named profile, or None if no
     profile by that name exists."""
-    profiles = _read_overlay_layout_root()["profiles"]
+    profiles = _load_overlay_layout_root()["profiles"]
     if name not in profiles:
         return None
-    return _normalize_layout(profiles[name])
+    layout = _normalize_layout(profiles[name])
+    # A character's own stat, not part of a profile: applying one must not reset it.
+    layout.pop("alacrity_pct", None)
+    return layout
 
 
+@_settings_update
 def save_overlay_profile(name: str, layout: dict) -> None:
     data = _read_overlay_layout_root()
     data["profiles"][name] = layout
     _write_overlay_layout_root(data)
 
 
+@_settings_update
 def delete_overlay_profile(name: str) -> None:
     data = _read_overlay_layout_root()
     data["profiles"].pop(name, None)
