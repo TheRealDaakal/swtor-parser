@@ -16,7 +16,7 @@ import os
 import time
 import glob
 from pathlib import Path
-from typing import Callable, Dict, Iterator, Optional, Tuple
+from typing import Callable, Dict, Iterator, List, Optional, Tuple
 
 from anonymize import is_anonymized_copy
 
@@ -34,10 +34,15 @@ def find_log_dir() -> Optional[str]:
     return None
 
 
+def session_logs(log_dir: str) -> List[str]:
+    """Every log in the folder that is a session of its own. An anonymized copy
+    isn't: it is brand new on disk but holds an old session, so it must not be
+    read as live, nor counted as more pulls by more players."""
+    return sorted(p for p in glob.glob(os.path.join(log_dir, "*.txt")) if not is_anonymized_copy(p))
+
+
 def find_latest_log(log_dir: str) -> Optional[str]:
-    # An anonymized copy is brand new on disk but holds an old session: never live.
-    candidates = [p for p in glob.glob(os.path.join(log_dir, "*.txt"))
-                  if not is_anonymized_copy(p)]
+    candidates = session_logs(log_dir)
     if not candidates:
         return None
     return max(candidates, key=_modified)

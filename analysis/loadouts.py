@@ -38,7 +38,6 @@ BEFORE this one -- still on cooldown when this pull starts -- is not reported
 as available.
 """
 import bisect
-import glob
 import json
 import os
 import re
@@ -52,6 +51,7 @@ import storage
 from cooldowns import DEFENSIVE_COOLDOWNS
 from log_merger import _seconds_of_day
 from log_parser import parse_line
+from log_watcher import session_logs
 
 CACHE_VERSION = 1
 LABELS = [d.label for d in DEFENSIVE_COOLDOWNS]
@@ -146,7 +146,7 @@ class Loadouts:
             except (json.JSONDecodeError, OSError):
                 cache = {}
         files: Dict[str, dict] = {}
-        paths = sorted(glob.glob(os.path.join(log_dir, "*.txt"))) if log_dir else []
+        paths = session_logs(log_dir) if log_dir else []
         for n, path in enumerate(paths, 1):
             base = os.path.basename(path)
             if progress:

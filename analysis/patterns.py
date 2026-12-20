@@ -39,6 +39,7 @@ from statistics import median
 from typing import Dict, List, Optional
 
 import storage
+from anonymize import is_anonymized_copy
 
 # Also bump when the corpus index's outcomes change (see corpus.CACHE_VERSION):
 # digests are keyed on file size+mtime, so a pull that has become a kill would
@@ -155,7 +156,8 @@ def load_digests() -> Optional[List[dict]]:
         return None
     if raw.get("version") != DIGEST_VERSION:
         return None
-    return [p for f in raw.get("files", {}).values() for p in f["pulls"]]
+    return [p for name, f in raw.get("files", {}).items() if not is_anonymized_copy(name)
+            for p in f["pulls"]]
 
 
 # --------------------------------------------------------------- patterns

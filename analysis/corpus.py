@@ -23,7 +23,6 @@ Design notes:
   what makes a responsive UI over 200+ files possible.
 """
 
-import glob
 import json
 import os
 import re
@@ -33,10 +32,12 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 import storage
+from anonymize import is_anonymized_copy
 from boss_definitions import load_definitions
 from boss_intelligence import BossEncounterState
 from log_merger import LogClock
 from log_parser import parse_line
+from log_watcher import session_logs
 from stats import Encounter, MIN_ENCOUNTER_SECONDS, NEW_PULL_MIN_GAP_SECONDS
 
 # Bump to invalidate every cached entry after a parser change, or after a boss
@@ -269,7 +270,7 @@ def build_index(log_dir: Optional[str] = None, progress=None, force: bool = Fals
             cache = {}
 
     definitions = load_definitions(BUNDLED_BOSS_DIR)
-    files = sorted(glob.glob(os.path.join(log_dir, "*.txt")))
+    files = session_logs(log_dir)
     sessions = []
     for n, path in enumerate(files, 1):
         base = os.path.basename(path)
@@ -315,7 +316,11 @@ def load_index() -> Optional[dict]:
         raw = json.loads(cpath.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return None
-    return raw if raw.get("version") == CACHE_VERSION else None
+    if raw.get("version") != CACHE_VERSION:
+        return None
+    # An index built before copies were skipped may still list some.
+    raw["sessions"] = [s for s in raw.get("sessions", []) if not is_anonymized_copy(s["file"])]
+    return raw
 
 
 # ---------------------------------------------------------------- queries
