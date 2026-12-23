@@ -285,7 +285,7 @@ svg .axis { stroke: var(--baseline); stroke-width: 1; }
 .rv-detail { color: var(--ink-2); font-size: 12.5px; margin-top: 4px; }
 .rv-strip { width: 100%; height: auto; display: block; }
 .rv-strip text { fill: var(--ink-muted); font-size: 10.5px; }
-.rv-strip text.who { fill: var(--ink); }
+.rv-strip text.who { fill: var(--ink); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }  /* stays readable over the collapse line */
 .rv-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px; color: var(--ink-muted); }
 .rv-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
 .rv-card { border: 1px solid var(--hairline); border-radius: 8px; background: var(--surface-2); }

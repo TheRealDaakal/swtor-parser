@@ -780,31 +780,39 @@ const REVIEW_COLOURS = { first: 'var(--critical)', chain: 'var(--serious)', cont
 
 function reviewStripSvg(s) {
   const W = 640, L = 10, R = 630, span = Math.max(s.to_secs - s.from_secs, 1);
+  // Name rows come from analysis/review.py (_place_labels): row 0 sits just
+  // above the axis and each further row 14 units higher. With more than two
+  // rows everything moves down to make room, so the strip grows taller.
+  const lanes = Math.max(s.label_lanes || 2, 1), ROW = 14;
+  const off = Math.max(0, ROW * lanes - 31);
+  const axis = 58 + off, collapseY = 42 + off - ROW * lanes;
   const x = t => (L + (t - s.from_secs) / span * (R - L)).toFixed(1);
   const step = span <= 60 ? 10 : span <= 150 ? 20 : 30;
-  let g = `<line x1="${L}" y1="58" x2="${R}" y2="58" stroke="var(--baseline)"/>`;
+  let g = `<line x1="${L}" y1="${axis}" x2="${R}" y2="${axis}" stroke="var(--baseline)"/>`;
   for (let t = Math.ceil(s.from_secs / step) * step; t <= s.to_secs; t += step) {
-    g += `<line x1="${x(t)}" y1="58" x2="${x(t)}" y2="63" stroke="var(--baseline)"/>
-      <text x="${x(t)}" y="76" text-anchor="middle">${t} s</text>`;
+    g += `<line x1="${x(t)}" y1="${axis}" x2="${x(t)}" y2="${axis + 5}" stroke="var(--baseline)"/>
+      <text x="${x(t)}" y="${axis + 18}" text-anchor="middle">${t} s</text>`;
   }
   if (s.collapse_at != null && s.collapse_at >= s.from_secs && s.collapse_at <= s.to_secs) {
     const cx = Number(x(s.collapse_at));
-    g += `<line x1="${cx}" y1="14" x2="${cx}" y2="64" stroke="var(--ink-muted)" stroke-dasharray="3 3"/>
-      <text x="${cx + 4}" y="11" ${cx > R - 70 ? `text-anchor="end" transform="translate(-8 0)"` : ''}>raid collapsed</text>`;
+    g += `<line x1="${cx}" y1="${collapseY + 3}" x2="${cx}" y2="${axis + 6}" stroke="var(--ink-muted)" stroke-dasharray="3 3"/>
+      <text x="${cx + 4}" y="${collapseY}" ${cx > R - 70 ? `text-anchor="end" transform="translate(-8 0)"` : ''}>raid collapsed</text>`;
   }
   const decisive = s.markers.filter(m => ['first', 'chain', 'contributing'].includes(m.consequence));
   s.markers.forEach(m => {
     const c = REVIEW_COLOURS[m.consequence] || 'var(--ink-muted)';
-    if (m.window) g += `<line x1="${x(Math.max(m.window[0], s.from_secs))}" y1="48" x2="${x(m.window[1])}" y2="48"
+    if (m.window) g += `<line x1="${x(Math.max(m.window[0], s.from_secs))}" y1="${axis - 10}" x2="${x(m.window[1])}" y2="${axis - 10}"
       stroke="${c}" stroke-width="3" stroke-linecap="round"><title>last realistic window</title></line>`;
     const big = m.consequence === 'first';
-    g += `<circle cx="${x(m.t)}" cy="58" r="${big ? 6 : decisive.includes(m) ? 5 : 3.5}" fill="${c}">
+    g += `<circle cx="${x(m.t)}" cy="${axis}" r="${big ? 6 : decisive.includes(m) ? 5 : 3.5}" fill="${c}">
       <title>${esc(m.victim)} at ${m.t.toFixed(1)} s</title></circle>`;
   });
   decisive.forEach((m, i) => {
-    g += `<text class="who" x="${x(m.t)}" y="${i % 2 ? 28 : 42}" text-anchor="middle">${esc(m.victim)}</text>`;
+    const lane = m.lane != null ? m.lane : i % 2;
+    const lx = m.label_x != null ? m.label_x : x(m.t);
+    g += `<text class="who" x="${lx}" y="${42 + off - ROW * lane}" text-anchor="middle">${esc(m.victim)}</text>`;
   });
-  return `<svg class="rv-strip" viewBox="0 0 ${W} 84" role="img"
+  return `<svg class="rv-strip" viewBox="0 0 ${W} ${84 + off}" role="img"
     aria-label="Deaths from ${s.from_secs} to ${s.to_secs} seconds into the pull">${g}</svg>`;
 }
 
@@ -1904,6 +1912,12 @@ let ddBossId = null;
 let ddPollTimer = null;
 
 let ddRenderedAt = null;     // built_at of the index the boss table was last drawn from
+// Deep Dive used to sit empty on a first visit until "Rebuild index" was
+// pressed, which read as broken. With no index yet, the first visit starts
+// the build itself -- once per session, so an index that fails to build
+// isn't retried in a loop.
+let ddAutoBuildTried = false;
+let ddFirstBuild = false;
 
 async function loadDeepDive() {
   await ddRefreshStatus();
@@ -1923,7 +1937,10 @@ async function ddRefreshStatus() {
     $('#dd-progress-text').textContent =
       `Scanning ${p.done || 0} of ${p.total || 0} logs… ${p.file || ''}`;
     $('#dd-rebuild').disabled = true;
-    $('#dd-status').textContent = '';
+    if (!$('#dd-bosses tbody').children.length) $('#dd-bosses-empty').style.display = 'none';
+    $('#dd-status').textContent = ddFirstBuild
+      ? 'Building the index for the first time. This reads every log once, so it can take a few minutes; after that only new logs are read.'
+      : '';
     // Only poll while a build is actually running -- see refreshActiveTab,
     // which otherwise leaves this tab entirely static.
     clearTimeout(ddPollTimer);
@@ -1936,6 +1953,17 @@ async function ddRefreshStatus() {
   clearTimeout(ddPollTimer);
 
   if (st.error) { $('#dd-status').textContent = `Index error: ${st.error}`; }
+  else if (!st.built && !ddAutoBuildTried) {
+    ddAutoBuildTried = true;
+    try {
+      await api('/api/corpus/rebuild', { method: 'POST', body: JSON.stringify({ force: false }) });
+      ddFirstBuild = true;
+      ddPollTimer = setTimeout(ddRefreshStatus, 300);
+      return;
+    } catch { /* fall through to the manual button */ }
+    $('#dd-status').textContent = 'No index yet.';
+    $('#dd-bosses-empty').style.display = '';
+  }
   else if (!st.built) {
     $('#dd-status').textContent = 'No index yet.';
     $('#dd-bosses-empty').style.display = '';

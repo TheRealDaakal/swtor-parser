@@ -24,6 +24,12 @@ DECISIVE = ("first", "chain", "contributing")
 STRIP_LEAD_SECONDS = 15.0     # how much of the run-up to the first death the strip shows
 STRIP_TAIL_SECONDS = 8.0
 MAX_SEEN_BEFORE = 6
+# The strip's drawing area and label size, in the SVG's own units (web_ui/app.js
+# reviewStripSvg draws 640 wide, axis from 10 to 630, names at 10.5px). Widths
+# are estimates, so labels keep a gap between them.
+STRIP_LEFT, STRIP_RIGHT = 10.0, 630.0
+STRIP_CHAR_WIDTH = 6.2
+STRIP_LABEL_GAP = 8.0
 
 GLOSS = (f"Savable means avoiding more than {NEAR_MISS_AVOIDANCE:.0%} of the damage still to come was "
          f"needed; near miss means {NEAR_MISS_AVOIDANCE:.0%} or less would have done. "
@@ -129,6 +135,29 @@ def _tools(d: dict) -> dict:
     return {"lines": lines, "unused": unused, "untracked": False}
 
 
+def _place_labels(strip: dict) -> int:
+    """Gives each decisive death's name a row (`lane`, 0 nearest the axis) and
+    an x (`label_x`) so no two names overlap and none runs off the edge.
+    Deaths seconds apart used to alternate between two rows, which piled four
+    names on top of each other when four players died within 5 s. Returns
+    how many rows are used."""
+    span = max(strip["to_secs"] - strip["from_secs"], 1.0)
+    lane_ends: List[float] = []
+    for m in strip["markers"]:
+        if m["consequence"] not in DECISIVE:
+            continue
+        x = STRIP_LEFT + (m["t"] - strip["from_secs"]) / span * (STRIP_RIGHT - STRIP_LEFT)
+        half = len(str(m["victim"])) * STRIP_CHAR_WIDTH / 2
+        x = min(max(x, STRIP_LEFT + half), STRIP_RIGHT - half)
+        lane = next((i for i, end in enumerate(lane_ends) if end + STRIP_LABEL_GAP <= x - half), len(lane_ends))
+        if lane == len(lane_ends):
+            lane_ends.append(x + half)
+        else:
+            lane_ends[lane] = x + half
+        m["lane"], m["label_x"] = lane, round(x, 1)
+    return len(lane_ends)
+
+
 def _card(d: dict, alias: Callable[[str], str]) -> dict:
     v = d["verdict"]
     lines = _window_lines(v)
@@ -225,6 +254,7 @@ def build_review(report: dict, boss: Optional[str] = None, digests: Optional[Lis
         hi = min(report["pull_seconds"], counted[-1]["t"] + STRIP_TAIL_SECONDS)
         strip = {"from_secs": float(int(lo)), "to_secs": float(int(hi) + 1), "markers": markers,
                  "collapse_at": report.get("collapse_at")}
+        strip["label_lanes"] = _place_labels(strip)
     else:
         strip = None
 
