@@ -247,14 +247,14 @@ class Loadouts:
         if advanced_class:
             for label, n in agg["history"].get(player, {}).get(advanced_class, {}).items():
                 out[label] = {"basis": "seen_cast",
-                              "evidence": f"cast {n}x in your logs as {advanced_class}"}
+                              "evidence": f"cast {n}x as {advanced_class} in your log folder"}
             row = agg["table"].get((advanced_class, discipline))
             if row and row["instances"] >= CLASS_MIN_INSTANCES:
                 for label, share in sorted(row["share"].items(), key=lambda kv: -kv[1]):
                     if share >= CLASS_MIN_SHARE and label not in out:
                         out[label] = {"basis": "class_common",
                                       "evidence": f"cast by {share:.0%} of {row['instances']} "
-                                                  f"{advanced_class}/{discipline} players in your logs"}
+                                                  f"{advanced_class}/{discipline} players in your log folder"}
         return out
 
     def prior_casts(self, path: str, player: str, start_line: Optional[int],

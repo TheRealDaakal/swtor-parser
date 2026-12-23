@@ -139,7 +139,7 @@ class TestTooFewPlayersIsNotUntracked:
     def test_says_there_is_not_enough_data(self):
         text = _review_with(None)
         assert "aren't tracked" not in text
-        assert "Not enough Assassin players in your logs" in text
+        assert "Not enough Assassin players in your log folder" in text
 
     def test_still_reports_what_was_seen_this_pull(self):
         text = _review_with(None, burned=["Deflection"])

@@ -85,6 +85,16 @@ class TestOwnership:
         assert o["Deflection"]["basis"] == "seen_cast"
         assert "2x" in o["Deflection"]["evidence"] and "Assassin" in o["Deflection"]["evidence"]
 
+    def test_evidence_says_it_comes_from_the_users_log_folder(self):
+        """"in your logs" read as the log owner's logs when reviewing a log
+        someone else sent; the numbers come from the user's own folder."""
+        lo = Loadouts({"f": rec("Ana", ("Assassin", "Darkness"), [(5, 1.0, "Deflection")])})
+        assert lo.owned("Ana", "Assassin", "Darkness")["Deflection"]["evidence"] == \
+            "cast 1x as Assassin in your log folder"
+        lo = corpus_of(8, 4, ("Assassin", "Darkness"), "Overcharge Saber")
+        ev = lo.owned("Newcomer", "Assassin", "Darkness")["Overcharge Saber"]["evidence"]
+        assert ev.endswith("Assassin/Darkness players in your log folder")
+
     def test_history_belongs_to_the_class_it_was_cast_as(self):
         """An alt: the same name cast Deflection as a Shadow, so that is not
         evidence a Juggernaut owns it."""
@@ -207,7 +217,7 @@ class TestSurvivalTools:
     def profile(self, **kw):
         base = {"advanced_class": "Assassin", "discipline": "Darkness", "tracked": True,
                 "owned": {"Deflection": {"basis": "class_common", "evidence": "cast by 92% of 103 ..."},
-                          "Force Shroud": {"basis": "seen_cast", "evidence": "cast 4x in your logs as Assassin"}},
+                          "Force Shroud": {"basis": "seen_cast", "evidence": "cast 4x as Assassin in your log folder"}},
                 "prior_casts": {}}
         base.update(kw)
         return base
