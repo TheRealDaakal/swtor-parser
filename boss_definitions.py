@@ -747,16 +747,24 @@ class BossDefinition:
         return scoped or list(self.boss_names)
 
     def matches_event(self, event: CombatEvent, ctx: Optional[EvalContext] = None) -> bool:
+        # A boss at 0 health is its body. After a kill the group fights the
+        # leftover adds beside it, targets it, and its lingering poisons still
+        # tick in its name; counting that as the boss turned each into a
+        # phantom few-second "reset" of a boss already dead (Draxus and
+        # Grob'thok on a Dread Fortress log).
+        source_alive = not (event.source_hp_max and event.source_hp_current == 0)
+        target_alive = not (event.hp_max and event.hp_current == 0)
         if self.boss_npc_ids:
             # Definition knows its real ids -- trust ONLY those. Falling back
             # to the name here would re-introduce exactly the cross-encounter
             # collision the ids exist to resolve.
             if (
-                event.source_npc_id in self.boss_npc_ids
-                or event.target_npc_id in self.boss_npc_ids
+                (source_alive and event.source_npc_id in self.boss_npc_ids)
+                or (target_alive and event.target_npc_id in self.boss_npc_ids)
             ):
                 return True
-        elif event.source in self.boss_names or event.target in self.boss_names:
+        elif ((source_alive and event.source in self.boss_names)
+                or (target_alive and event.target in self.boss_names)):
             return True
         if self.encounter_trigger is not None and ctx is not None:
             return self.encounter_trigger.matches(ctx)

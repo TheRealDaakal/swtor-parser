@@ -214,6 +214,11 @@ class CombatEvent:
     # for HP-threshold boss phase triggers (e.g. "enrage at 50%").
     hp_current: Optional[float] = None
     hp_max: Optional[float] = None
+    # The source's health, as hp_current/hp_max are the target's. Kept so a
+    # boss's body (0/max, still credited with a lingering poison or being
+    # targeted) is not mistaken for the boss being pulled again.
+    source_hp_current: Optional[float] = None
+    source_hp_max: Optional[float] = None
     # Whether the source/target bracket had a leading '@' (SWTOR's marker for
     # a player-controlled entity vs an NPC) -- used to guess the "local
     # player" for target=local_player timer scoping. Best-effort: same
@@ -397,7 +402,7 @@ def parse_line(line: str, line_number: Optional[int] = None) -> Optional[CombatE
     time_match = TIME_RE.search(timestamp_raw)
     timestamp = time_match.group() if time_match else timestamp_raw
 
-    source, _src_hp_current, _src_hp_max, source_is_player, source_npc_id = _parse_entity(
+    source, src_hp_current, src_hp_max, source_is_player, source_npc_id = _parse_entity(
         brackets[1] if len(brackets) > 1 else ""
     )
     target, hp_current, hp_max, target_is_player, target_npc_id = _parse_entity(
@@ -445,6 +450,7 @@ def parse_line(line: str, line_number: Optional[int] = None) -> Optional[CombatE
         target_npc_id=target_npc_id,
     )
     event.hp_current, event.hp_max = hp_current, hp_max
+    event.source_hp_current, event.source_hp_max = src_hp_current, src_hp_max
     if len(brackets) > 4 and ":" in brackets[4]:
         event.effect_id = _extract_id(brackets[4].split(":", 1)[1])
     _classify(event, tail)

@@ -46,8 +46,9 @@ from stats import Encounter, MIN_ENCOUNTER_SECONDS, NEW_PULL_MIN_GAP_SECONDS
 # outcomes for ever). 12: Kephess, Valk & Jos, Foundry Guardian, Voss Mystics
 # and Engine Antechamber kills were being labelled resets and wipes.
 # 13: a pull that picks up a boss at the health the last one left it on is
-# joined to it (see CONTINUE_MAX_HP).
-CACHE_VERSION = 13
+# joined to it (see CONTINUE_MAX_HP). 14: a boss at 0 health (its body) no
+# longer recognises a pull, which made phantom resets after kills.
+CACHE_VERSION = 14
 MIN_FILE_BYTES = 50_000         # skip near-empty logs (login blips)
 
 # NEW_PULL_MIN_GAP_SECONDS / MIN_ENCOUNTER_SECONDS now live in stats.py --
