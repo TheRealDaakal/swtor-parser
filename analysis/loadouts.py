@@ -28,10 +28,11 @@ scan the whole corpus):
   instances (Deflection: 92% of Darkness, 61% of Deception). So a share is
   read as "common", not "universal" -- and the threshold is deliberately low.
 - Six advanced classes (Gunslinger, Operative, Sage, Scoundrel, Sniper,
-  Sorcerer; ~24% of instances) cast NONE of the 15 tracked defensives. The
-  tracked list (cooldowns.py, from BARAS's dcds.toml) simply has no entry for
-  them, so for those players "which tools went unused" cannot be answered, and
-  `tracked` is False so callers say that instead of implying they had none.
+  Sorcerer; ~24% of instances) cast NONE of the 15 defensives taken from
+  BARAS's dcds.toml. Since December 2026 cooldowns.py also has 11 defensives
+  for those six, measured on the logs. A class that still casts none of the
+  list gets `tracked` False, so callers say that instead of implying it had
+  none; too few players to judge gives None.
 
 Casts are also kept with their time of day, so a defensive used in the pull
 BEFORE this one -- still on cooldown when this pull starts -- is not reported
@@ -53,7 +54,8 @@ from log_merger import _seconds_of_day
 from log_parser import parse_line
 from log_watcher import session_logs
 
-CACHE_VERSION = 1
+# 2: the six-class defensives (old scans only recorded the first 15).
+CACHE_VERSION = 2
 LABELS = [d.label for d in DEFENSIVE_COOLDOWNS]
 COOLDOWN_BY_LABEL = {d.label: d.cooldown_seconds for d in DEFENSIVE_COOLDOWNS}
 _PRE = re.compile("|".join(re.escape(l) for l in LABELS))

@@ -105,8 +105,13 @@ def _tools(d: dict) -> dict:
     cls = (t.get("class") or {}).get("advanced_class")
     if not t or not cls:
         return {"lines": [], "unused": [], "untracked": False}
-    if not t.get("tracked"):
+    if t.get("tracked") is False:
         return {"lines": [f"Defensives aren't tracked for {cls} yet, so this can't say what was available."],
+                "unused": [], "untracked": True}
+    if t.get("tracked") is None and not (t.get("available_at_last_window") or t.get("burned")):
+        # Too few players of this class in the logs to judge -- not the same
+        # as a class with no tracked defensives, which is what this used to say.
+        return {"lines": [f"Not enough {cls} players in your logs yet to say which defensives they have."],
                 "unused": [], "untracked": True}
     lines, unused = [], []
     avail = {e["ability"]: e for e in t.get("available_at_last_window", [])}

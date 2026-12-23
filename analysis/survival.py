@@ -51,9 +51,9 @@ Tool availability uses the cooldowns from cooldowns.py, and WHICH tools a
 player has comes from loadouts.py: seen casting it (this pull or anywhere in
 the corpus) or common to their exact class and discipline, each entry saying
 which. A cast in the previous pull is carried over, so a re-pull one minute
-after a wipe knows the Deflection is still spent. Classes the cooldown list
-has no entry for (Sage, Sniper, Gunslinger, Scoundrel, Operative, Sorcerer)
-are marked tracked=False: for them "no tools listed" means unknowable.
+after a wipe knows the Deflection is still spent. A class whose players cast
+none of the listed defensives is marked tracked=False: for it "no tools
+listed" means unknowable, not "had nothing".
 """
 
 import math

@@ -30,6 +30,34 @@ just disappears) and `is_affected_by_alacrity` (duration scaling with the
 player's own alacrity stat) -- both are real BARAS features, just not
 implemented here yet. See dots_hots.py for the DoT/HoT counterpart,
 translated from the sibling dots.toml/hots.toml.
+
+SIX MORE CLASSES (December 2026). The BARAS list has nothing for Sage,
+Sorcerer, Sniper, Gunslinger, Operative or Scoundrel, about a quarter of the
+players in the real corpus. The 11 entries in SIX_CLASS_DEFENSIVES come from
+this project's own logs instead (301 files): each name is one those classes'
+players were seen casting, and each timing was measured, not copied.
+
+  - cooldown: how soon each player reused it at the fastest, across the
+    players with enough casts. Most players' fastest reuse sits at the value
+    used here; the faster ones have a cooldown utility or a reset. Where the
+    two disagree the LONGER value is used on purpose: a cooldown set too
+    short would let the review say a defensive was available, and unused,
+    when it wasn't. Too long only makes it say less.
+        Force Barrier             most players ~180 s (fastest 150 s)
+        Ballistic Shield/Field    180 s
+        Entrench/Hunker Down      ~60 s (some 45 s)
+        Evasion/Dodge             ~60 s (some ~32 s)
+        Force Mend/Preservation   ~41 s, set to 45 s (a few ~27 s)
+        Shield Probe/Def. Screen  30 s
+  - buff: the usual full length of the effect on the caster (the 90th
+    percentile; the median is shorter because many are cancelled or broken).
+
+Force Mend and Unnatural Preservation are instant self-heals with no buff,
+so their cooldown starts on the cast itself (starts_on="cast") and they
+have no buff timer. Not included: Countermeasures (what it protects against
+couldn't be confirmed from the logs), Static Barrier and Force Armor (short
+bubbles mostly cast on other players), and Escape, Cloaking Screen,
+Disappearing Act and Holotraverse (escapes, not damage reduction).
 """
 
 from dataclasses import dataclass
@@ -44,6 +72,9 @@ class CooldownDefinition:
     cooldown_seconds: float
     buff_seconds: float
     cooldown_on_buff_removed: bool = False  # False = cooldown starts at cast (effect_applied)
+    # "effect" (the buff landing, as above) or "cast" (the AbilityActivate
+    # line) -- for instant abilities that apply no buff to start a timer on.
+    starts_on: str = "effect"
 
 
 # Real ability names and durations, translated from BARAS's own
@@ -65,6 +96,22 @@ DEFENSIVE_COOLDOWNS: List[CooldownDefinition] = [
     CooldownDefinition("Saber Ward", cooldown_seconds=90.0, buff_seconds=12.0),
     CooldownDefinition("Warding Call", cooldown_seconds=180.0, buff_seconds=10.0),
 ]
+
+# Measured on this project's own logs: see the module docstring.
+SIX_CLASS_DEFENSIVES: List[CooldownDefinition] = [
+    CooldownDefinition("Force Barrier", cooldown_seconds=180.0, buff_seconds=8.0),          # Sage, Sorcerer
+    CooldownDefinition("Force Mend", cooldown_seconds=45.0, buff_seconds=0.0, starts_on="cast"),              # Sage
+    CooldownDefinition("Unnatural Preservation", cooldown_seconds=45.0, buff_seconds=0.0, starts_on="cast"),  # Sorcerer
+    CooldownDefinition("Ballistic Shield", cooldown_seconds=180.0, buff_seconds=20.0),      # Sniper
+    CooldownDefinition("Scrambling Field", cooldown_seconds=180.0, buff_seconds=20.0),      # Gunslinger
+    CooldownDefinition("Entrench", cooldown_seconds=60.0, buff_seconds=20.0),               # Sniper
+    CooldownDefinition("Hunker Down", cooldown_seconds=60.0, buff_seconds=20.0),            # Gunslinger
+    CooldownDefinition("Shield Probe", cooldown_seconds=30.0, buff_seconds=10.0),           # Sniper, Operative
+    CooldownDefinition("Defense Screen", cooldown_seconds=30.0, buff_seconds=10.0),         # Gunslinger, Scoundrel
+    CooldownDefinition("Evasion", cooldown_seconds=60.0, buff_seconds=6.0),                 # Operative
+    CooldownDefinition("Dodge", cooldown_seconds=60.0, buff_seconds=6.0),                   # Scoundrel
+]
+DEFENSIVE_COOLDOWNS = DEFENSIVE_COOLDOWNS + SIX_CLASS_DEFENSIVES
 
 # In-combat revive ("rez") cooldown, also from BARAS's dcds.toml. Structurally
 # different from every entry above, which is why it needs its own list:
@@ -98,12 +145,15 @@ def register_defensive_cooldowns(timer_engine, definitions: List[CooldownDefinit
             duration_seconds=d.cooldown_seconds,
             voice_alert=False,  # cooldown ending isn't urgent enough to speak
             category="cooldown",
-            event_type="removed" if d.cooldown_on_buff_removed else "applied",
+            event_type=("cast" if d.starts_on == "cast"
+                        else "removed" if d.cooldown_on_buff_removed else "applied"),
             # These are personal defensives -- a teammate casting the same-
             # named ability (e.g. two Guardians both with Saber Ward)
             # shouldn't re-trigger your own cooldown/buff display.
             only_local_player=True,
         ))
+        if d.buff_seconds <= 0:
+            continue        # an instant heal: nothing stays up to count down
         # Buff timer is always keyed to "applied" specifically -- without
         # this, the same ability name appearing in the log's RemoveEffect
         # line (when the buff ends) would incorrectly re-arm a fresh buff

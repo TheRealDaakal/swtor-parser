@@ -171,9 +171,9 @@ tools were available, and whether the same thing keeps happening.
   confidence level shown.
 - "Owned" means seen casting the ability (this pull or anywhere in your
   history), or common to that exact class and discipline, and each entry says
-  which. Gunslinger, Operative, Sage, Scoundrel, Sniper and Sorcerer
-  defensives are not tracked yet, so for those classes it says it cannot tell
-  what was available rather than guess.
+  which. Every advanced class has defensives tracked. If your logs have too
+  few players of a class to judge what that class usually has, it says so
+  rather than guess.
 
 The engine is `analysis/survival.py` (the counterfactual and the verdicts),
 `analysis/loadouts.py` (which tools a player owns), `analysis/patterns.py`
@@ -403,7 +403,13 @@ are translated from BARAS and ORBS; see [Credits](#credits).
   cooldown. Not boss-scoped, so they track in trash fights too, not just
   pulls. Personal cooldowns are scoped to the detected local player, so a
   teammate's same-named defensive can't hijack your display; the combat rez
-  is deliberately raid-wide.
+  is deliberately raid-wide. BARAS's file has nothing for Sage, Sorcerer,
+  Sniper, Gunslinger, Operative or Scoundrel, so 11 more defensives for those
+  classes (Force Barrier, Force Mend, Unnatural Preservation, Ballistic
+  Shield, Scrambling Field, Entrench, Hunker Down, Shield Probe, Defense
+  Screen, Evasion, Dodge) were found and timed from real logs instead. Where
+  players' reuse times varied, the longer cooldown is used, so the review
+  never calls a defensive available when it might not have been.
 - `dots_hots.py` tracks your own DoT/HoT uptime (37 DoTs, 8 HoTs),
   translated from BARAS's sibling `dots.toml`/`hots.toml` and shown in
   their own Live-tab panel. Two rules per ability: a long cooldown timer

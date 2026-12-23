@@ -113,7 +113,7 @@ class TimerRule:
     # or "cooldown" (personal defensive-cooldown tracking) -- lets the GUI
     # show these in separate panels instead of one mixed list.
     category: str = "custom"
-    # "applied" | "removed" | None (either) -- lets the legacy keyword path
+    # "applied" | "removed" | "cast" | None (any) -- lets the legacy keyword path
     # distinguish an effect being applied from it being removed, instead of
     # matching on name alone regardless of which. Needed for e.g. a buff
     # timer that shouldn't re-arm itself when the SAME ability name shows
@@ -472,6 +472,10 @@ class TimerEngine:
                 if rule.event_type == "applied" and event.is_ability_activate:
                     continue
                 if rule.event_type == "removed" and not event.is_effect_removed:
+                    continue
+                # The cast itself and nothing after it: an instant heal's own
+                # Heal lines carry its name too and would restart the timer.
+                if rule.event_type == "cast" and not event.is_ability_activate:
                     continue
                 if rule.only_target and event.target != rule.only_target:
                     continue
