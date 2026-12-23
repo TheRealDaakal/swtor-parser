@@ -44,8 +44,9 @@ from anonymize import is_anonymized_copy
 # Also bump when the corpus index's outcomes change (see corpus.CACHE_VERSION):
 # digests are keyed on file size+mtime, so a pull that has become a kill would
 # otherwise never get its digest. 2: the same five bosses. 3: defensives for six
-# more classes, which changes what each death says was available.
-DIGEST_VERSION = 3
+# more classes, which changes what each death says was available. 4: a pull
+# that carries on a fight is joined to it, so pull boundaries moved.
+DIGEST_VERSION = 4
 DECISIVE = ("first", "chain", "contributing")
 
 MIN_WIPES = 6              # a boss needs at least this many wipes to be analysed

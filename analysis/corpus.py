@@ -45,7 +45,9 @@ from stats import Encounter, MIN_ENCOUNTER_SECONDS, NEW_PULL_MIN_GAP_SECONDS
 # keyed on file size+mtime only, so an unchanged log would keep its old
 # outcomes for ever). 12: Kephess, Valk & Jos, Foundry Guardian, Voss Mystics
 # and Engine Antechamber kills were being labelled resets and wipes.
-CACHE_VERSION = 12
+# 13: a pull that picks up a boss at the health the last one left it on is
+# joined to it (see CONTINUE_MAX_HP).
+CACHE_VERSION = 13
 MIN_FILE_BYTES = 50_000         # skip near-empty logs (login blips)
 
 # NEW_PULL_MIN_GAP_SECONDS / MIN_ENCOUNTER_SECONDS now live in stats.py --
@@ -120,26 +122,66 @@ def replay_pulls(path: str, definitions) -> List[dict]:
     return replay_events(events(), definitions, path, midnight_epoch)
 
 
+# A pull that picks up a boss at the health the previous pull left it on is
+# the same fight, not a new one. Combat can drop mid-fight (most of the raid
+# dead, the rest briefly out of combat), and splitting there turned one
+# Vunsilla Akossa kill into a "wipe" plus a 4-minute "kill", and a reset plus
+# a wipe into two failures. A real wipe or reset puts the boss back to full,
+# so a boss still below full at exactly the same health, on the same spawn,
+# is the fight carrying on.
+CONTINUE_MAX_HP = 0.99           # a boss at full proves nothing; one at 0 is a corpse
+                                 # being looted (seen on Thrasher), not a fight
+CONTINUE_HP_TOLERANCE = 0.005    # same health, allowing for rounding
+_SPAWN_RE = re.compile(r"\{(\d+)\}:(\d+)\|")
+
+
+def _spawn_id(raw: str, npc_id: Optional[str]) -> Optional[str]:
+    """The per-spawn instance id of the NPC with this type id on this line
+    ('Name {type id}:instance id|...'), so a respawned boss is not mistaken
+    for the one the last pull left half dead."""
+    for m in _SPAWN_RE.finditer(raw or ""):
+        if m.group(1) == str(npc_id):
+            return m.group(2)
+    return None
+
+
+class _Pull:
+    """Everything replay_events() tracks for one pull."""
+    def __init__(self, path: Optional[str]):
+        self.encounter = Encounter()
+        self.encounter.log_path = path
+        self.boss_name = None
+        self.boss_id = None
+        self.still_alive = None   # kill_names not yet seen dying; None until recognized
+        self.phases: List[str] = []
+        self.first_ts = None
+        self.boss_hp: Dict[tuple, float] = {}   # (name, spawn id) -> last health fraction
+        self.events: List[tuple] = []            # kept only while it may continue a pull
+
+    def may_continue(self) -> bool:
+        """Whether the next pull could be this fight carrying on."""
+        killed = self.still_alive is not None and not self.still_alive
+        return (self.boss_id is not None and not killed
+                and any(0 < hp < CONTINUE_MAX_HP for hp in self.boss_hp.values()))
+
+
 def replay_events(events, definitions, path: Optional[str] = None,
                   midnight_epoch: Optional[float] = None) -> List[dict]:
     """replay_pulls() for any time-ordered (seconds, event) stream, which is
     what a merge of several logs is. midnight_epoch is added to the seconds to
     get calendar time; None means there isn't any."""
     boss_state = BossEncounterState(definitions)
-    current = Encounter()
-    current.log_path = path
-    boss_name = None
-    boss_id = None
-    still_alive = None   # kill_names not yet seen dying; None until recognized
-    phases: List[str] = []
-    first_ts = None
     out: List[dict] = []
 
-    def flush():
-        if not current.players or current.duration() < MIN_ENCOUNTER_SECONDS:
-            return
+    def counts(p: _Pull) -> bool:
+        current = p.encounter
         # Same gate the live tracker applies -- see Encounter.is_real_fight().
-        if not current.is_real_fight():
+        return bool(current.players) and current.duration() >= MIN_ENCOUNTER_SECONDS \
+            and current.is_real_fight()
+
+    def flush(p: _Pull):
+        current = p.encounter
+        if not counts(p):
             return
         # "unknown" (not "wipe") when no boss was recognized: trash and
         # leveling content isn't a wipe just because nothing named died.
@@ -149,9 +191,9 @@ def replay_events(events, definitions, path: Optional[str] = None,
         # Encounter.raid_was_defeated(). Without that split the wipe
         # population is half no-death resets, which is what made "wipes
         # have fewer deaths than kills" look like a bug in the data.
-        if boss_id is None:
+        if p.boss_id is None:
             outcome = "unknown"
-        elif still_alive is not None and not still_alive:
+        elif p.still_alive is not None and not p.still_alive:
             outcome = "kill"
         elif current.raid_was_defeated():
             outcome = "wipe"
@@ -159,12 +201,46 @@ def replay_events(events, definitions, path: Optional[str] = None,
             outcome = "reset"
         out.append({
             "encounter": current,
-            "boss_name": boss_name,
-            "boss_id": boss_id,
+            "boss_name": p.boss_name,
+            "boss_id": p.boss_id,
             "outcome": outcome,
-            "phases": phases[:],
-            "first_ts": first_ts,
+            "phases": p.phases[:],
+            "first_ts": p.first_ts,
         })
+
+    def apply(p: _Pull, now, event, real_time):
+        if p.first_ts is None:
+            p.first_ts = event.timestamp
+        p.encounter.apply(event, at_time=now, real_time=real_time)
+
+    def count_death(p: _Pull, event):
+        if (p.still_alive and event.is_death and event.target
+                and boss_state.active_boss.counts_toward_kill(event.target, event.target_npc_id)):
+            p.still_alive.discard(event.target)
+
+    def boss_reading(p: _Pull, event):
+        """(name, spawn id), health fraction -- or None -- when this event
+        shows the health of one of the bosses this pull must kill."""
+        if (boss_state.active_boss is None or not event.target or not event.hp_max
+                or event.hp_current is None
+                or event.target not in boss_state.active_boss.kill_names()):
+            return None
+        spawn = _spawn_id(event.raw, event.target_npc_id)
+        if spawn is None:
+            return None
+        return (event.target, spawn), event.hp_current / event.hp_max
+
+    current = _Pull(path)
+    # The previous pull, kept back while this one may be it carrying on: until
+    # this pull first shows that boss's health, or ends without showing it.
+    held: Optional[_Pull] = None
+
+    def release():
+        nonlocal held
+        if held is not None:
+            flush(held)
+            held = None
+        current.events = []
 
     last_enter_combat = None
     for now, event in events:
@@ -173,38 +249,75 @@ def replay_events(events, definitions, path: Optional[str] = None,
         if event.is_combat_start:
             if (last_enter_combat is not None
                     and (now - last_enter_combat) >= NEW_PULL_MIN_GAP_SECONDS
-                    and current.players):
+                    and current.encounter.players):
                 new_pull = True
             last_enter_combat = now
 
-        if new_pull or (current.players and current.past_trailing_window(now)):
-            flush()
-            current = Encounter()
-            current.log_path = path
-            boss_name = boss_id = None
-            still_alive = None
-            phases = []
-            first_ts = None
+        if new_pull or (current.encounter.players and current.encounter.past_trailing_window(now)):
+            if held is not None and current.boss_id is None and not counts(current):
+                # A scrap between the halves (healing up, a few stray hits)
+                # that would be dropped anyway: keep waiting, and keep its
+                # events for the fight if it does carry on.
+                carried = current.events
+                current = _Pull(path)
+                current.events = carried
+                boss_state.reset()
+                real_time = midnight_epoch + now if midnight_epoch is not None else None
+                apply(current, now, event, real_time)
+                current.events.append((now, event, real_time))
+                boss_state.feed(event)
+                continue
+            release()
+            if current.may_continue():
+                held = current
+            else:
+                flush(current)
+            current = _Pull(path)
             boss_state.reset()
-        if first_ts is None:
-            first_ts = event.timestamp
+
         real_time = midnight_epoch + now if midnight_epoch is not None else None
-        current.apply(event, at_time=now, real_time=real_time)
+        apply(current, now, event, real_time)
+        if held is not None:
+            current.events.append((now, event, real_time))
         change = boss_state.feed(event)
-        if boss_state.active_boss is not None and boss_name is None:
-            boss_name = boss_state.active_boss.name
-            boss_id = boss_state.active_boss.id
+        if boss_state.active_boss is not None and current.boss_name is None:
+            current.boss_name = boss_state.active_boss.name
+            current.boss_id = boss_state.active_boss.id
             # Names still owed a death before this pull counts as a kill.
             # Recorded here rather than re-derived later because this
             # replay already walks every event -- see
             # BossDefinition.kill_names() for why it isn't boss_names.
-            still_alive = set(boss_state.active_boss.kill_names())
-        if (still_alive and event.is_death and event.target
-                and boss_state.active_boss.counts_toward_kill(event.target, event.target_npc_id)):
-            still_alive.discard(event.target)
-        if change is not None and change.phase_name not in phases:
-            phases.append(change.phase_name)
-    flush()
+            current.still_alive = set(boss_state.active_boss.kill_names())
+        count_death(current, event)
+        if change is not None and change.phase_name not in current.phases:
+            current.phases.append(change.phase_name)
+
+        reading = boss_reading(current, event)
+        if reading is None:
+            continue
+        key, hp = reading
+        if held is not None and key in held.boss_hp:
+            before = held.boss_hp[key]
+            if 0 < before < CONTINUE_MAX_HP and abs(hp - before) <= CONTINUE_HP_TOLERANCE:
+                # The same fight: replay this pull's events onto the held one.
+                p, held = held, None
+                # Its combat did not end after all; any ExitCombat in this
+                # half sets it again.
+                p.encounter.exit_combat_time = None
+                for t, ev, rt in current.events:
+                    apply(p, t, ev, rt)
+                    count_death(p, ev)
+                p.events = []
+                if current.still_alive is not None and p.still_alive is not None:
+                    p.still_alive &= current.still_alive
+                p.phases += [ph for ph in current.phases if ph not in p.phases]
+                p.boss_hp.update(current.boss_hp)
+                current = p
+            else:
+                release()
+        current.boss_hp[key] = hp
+    release()
+    flush(current)
     return out
 
 
