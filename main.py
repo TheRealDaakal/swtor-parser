@@ -182,6 +182,10 @@ def background_reader(
         # prune/detect expiries before boss_state reads them
         safely("updating timers", timer_engine.tick)
         safely("following the boss", feed_boss, event)
+        taken = safely("joining a fight that carried on", tracker.note_boss_reading, event,
+                       boss_state.active_boss.kill_names() if boss_state.active_boss else None)
+        if taken is not None:
+            history_writer.retract(taken)
         safely(
             "starting timers", timer_engine.feed,
             event, boss_id=boss_state.active_boss and boss_state.active_boss.id,

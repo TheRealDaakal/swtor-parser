@@ -1,5 +1,6 @@
 """Thread-safe live encounter tracking."""
 
+import copy
 import threading
 import time
 from typing import List, Optional
@@ -9,6 +10,7 @@ from stats_models import (
     Encounter, PlayerStats,
     ENCOUNTER_GAP_SECONDS, TRAILING_CAPTURE_SECONDS, NEW_PULL_MIN_GAP_SECONDS,
     MIN_ENCOUNTER_SECONDS, HISTORY_DATA_VERSION, RAID_DEFEATED_FRACTION, HISTORY_LIMIT,
+    CONTINUE_MAX_HP, boss_hp_reading, continues,
 )
 
 class StatsTracker:
@@ -38,6 +40,65 @@ class StatsTracker:
         # inserts a new player into that dict, raising "dictionary changed
         # size during iteration" and crashing the refresh loop.
         self._lock = threading.Lock()
+        # Joining a fight that carried on after combat dropped (see
+        # CONTINUE_MAX_HP). A finished pull goes to History at once, so the
+        # wipe review is never held back; if the next pull then shows the same
+        # boss spawn at the same health, that History entry is taken back out
+        # and the fight carries on in a copy of it. The copy, because the
+        # history writer may still be saving the original on its own thread.
+        self._boss_hp: dict = {}                  # this pull: (name, spawn id) -> last health
+        self._held: Optional[Encounter] = None    # copy of the last pull, while it may carry on
+        self._held_entry: Optional[Encounter] = None  # the History entry it was saved as
+        self._held_hp: dict = {}
+        self._since_held: list = []               # events since, to replay onto the copy
+
+    def _release_unlocked(self) -> None:
+        self._held = self._held_entry = None
+        self._held_hp = {}
+        self._since_held = []
+
+    def _may_carry_on(self) -> bool:
+        return any(0 < hp < CONTINUE_MAX_HP for hp in self._boss_hp.values())
+
+    def note_boss_reading(self, event: CombatEvent, kill_names) -> Optional[Encounter]:
+        """Call after boss recognition has seen `event`, with the kill names of
+        the boss being fought (None if none). Returns the History entry taken
+        back out when this event shows the last pull carrying on, so the
+        caller can remove it from disk too; otherwise None."""
+        reading = boss_hp_reading(event, kill_names)
+        if reading is None:
+            return None
+        key, hp = reading
+        with self._lock:
+            taken = None
+            if self._held is not None and key in self._held_hp:
+                if continues(self._held_hp[key], hp):
+                    taken = self._rejoin_unlocked()
+                else:
+                    self._release_unlocked()
+            self._boss_hp[key] = hp
+            return taken
+
+    def _rejoin_unlocked(self) -> Optional[Encounter]:
+        merged, entry = self._held, self._held_entry
+        # Its combat did not end after all; an ExitCombat since sets it again.
+        merged.exit_combat_time = None
+        for ev, t, rt in self._since_held:
+            merged.apply(ev, at_time=t, real_time=rt)
+        hp = dict(self._held_hp)
+        hp.update(self._boss_hp)
+        for i in range(len(self.history) - 1, -1, -1):
+            if self.history[i] is entry:
+                del self.history[i]
+                break
+        else:
+            entry = None                          # already trimmed away: nothing to take back
+        if self._last_meaningful is entry or self._last_meaningful is self.current:
+            self._last_meaningful = merged
+        self.current = merged
+        self._release_unlocked()
+        self._boss_hp = hp
+        return entry
 
     def set_log_path(self, path: str) -> Optional[Encounter]:
         """Switches to a new log file. Returns the pull that was in progress
@@ -53,6 +114,8 @@ class StatsTracker:
             completed = self._keep_if_real_unlocked(self.current)
             if self._has_meter_data(self.current):
                 self._last_meaningful = self.current
+            self._release_unlocked()                  # a fight can't carry on into another file
+            self._boss_hp = {}
             self.current_log_path = path
             self.last_area_entered_line = None
             self._last_enter_combat = None
@@ -132,9 +195,18 @@ class StatsTracker:
                 # produced 116 "completed" pulls where only 93 were real
                 # fights -- confirmed by filtering to >=5s, which lands on
                 # exactly 93, matching the offline count precisely.
-                completed = self._keep_if_real_unlocked(self.current)
-                if self._has_meter_data(self.current):
-                    self._last_meaningful = self.current
+                finished = self.current
+                completed = self._keep_if_real_unlocked(finished)
+                if self._has_meter_data(finished):
+                    self._last_meaningful = finished
+                if completed is not None:
+                    # A real pull ends any wait for the one before it; a sliver
+                    # between the halves (healing up) doesn't.
+                    self._release_unlocked()
+                    if self._may_carry_on():
+                        self._held, self._held_entry = copy.deepcopy(completed), completed
+                        self._held_hp = dict(self._boss_hp)
+                self._boss_hp = {}
                 self.current = Encounter()
                 self.current.log_path = self.current_log_path
                 self.current.area_entered_line = self.last_area_entered_line
@@ -147,6 +219,8 @@ class StatsTracker:
             except Exception as exc:
                 exc.completed_pull = completed  # already rolled over: still needs saving
                 raise
+            if self._held is not None:
+                self._since_held.append((event, at_time, real_time))
             return completed
 
     def flush_current(self) -> Optional[Encounter]:
@@ -165,6 +239,8 @@ class StatsTracker:
             completed = self._keep_if_real_unlocked(self.current)
             if completed is None:
                 return None
+            self._release_unlocked()
+            self._boss_hp = {}
             self.current = Encounter()
             self.current.log_path = self.current_log_path
             self.current.area_entered_line = self.last_area_entered_line

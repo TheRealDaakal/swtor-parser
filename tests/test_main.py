@@ -121,6 +121,9 @@ class _NullHistoryWriter:
     def submit(self, encounter):
         pass  # no pull ever completes in this short synthetic feed
 
+    def retract(self, encounter):
+        pass
+
 
 def test_a_real_phase_transition_starts_an_is_alert_phase_timer(monkeypatch, tmp_path, sim_clock):
     """A genuine phase transition should start a voice_alert/is_alert timer

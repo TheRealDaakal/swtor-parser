@@ -136,12 +136,22 @@ class HistoryWriter:
         threading.Thread(target=self._run, daemon=True, name="history-writer").start()
 
     def submit(self, encounter) -> None:
-        self._queue.put(encounter)
+        self._queue.put(("append", encounter))
+
+    def retract(self, encounter) -> None:
+        """Removes a saved pull that turned out to be the first half of a
+        fight that carried on (see StatsTracker.note_boss_reading). Queued
+        behind its own append, so it never runs first."""
+        self._queue.put(("remove", (encounter.log_path, encounter.start_line, encounter.end_line)))
 
     def _run(self) -> None:
         while True:
-            encounter = self._queue.get()
+            action, item = self._queue.get()
             try:
+                if action == "remove":
+                    storage.remove_history_entry(*item)
+                    continue
+                encounter = item
                 storage.append_history_entry(encounter)
             except Exception as exc:  # or no later pull would be saved either
                 self._status.text = f"Failed to save a completed pull: {exc}"

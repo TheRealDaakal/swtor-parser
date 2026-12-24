@@ -233,6 +233,19 @@ def append_history_entry(encounter: Encounter) -> None:
         _write_json(_history_path(), rows[-HISTORY_LIMIT:])
 
 
+def remove_history_entry(log_path, start_line, end_line) -> None:
+    """Remove the newest saved entry for this pull, if there is one. Raises
+    OSError, leaving the file alone, if it can't be read or written."""
+    with _history_lock:
+        rows = _read_json(_history_path(), list)
+        for i in range(len(rows) - 1, -1, -1):
+            r = rows[i]
+            if (r.get("log_path"), r.get("start_line"), r.get("end_line")) == (log_path, start_line, end_line):
+                del rows[i]
+                _write_json(_history_path(), rows)
+                return
+
+
 def _parsely_settings_path() -> Path:
     return data_dir() / "parsely_settings.json"
 

@@ -39,6 +39,7 @@ from log_merger import LogClock
 from log_parser import parse_line
 from log_watcher import session_logs
 from stats import Encounter, MIN_ENCOUNTER_SECONDS, NEW_PULL_MIN_GAP_SECONDS
+from stats_models import CONTINUE_MAX_HP, boss_hp_reading, continues
 
 # Bump to invalidate every cached entry after a parser change, or after a boss
 # definition change that alters how pulls are named or labelled (the cache is
@@ -123,29 +124,6 @@ def replay_pulls(path: str, definitions) -> List[dict]:
     return replay_events(events(), definitions, path, midnight_epoch)
 
 
-# A pull that picks up a boss at the health the previous pull left it on is
-# the same fight, not a new one. Combat can drop mid-fight (most of the raid
-# dead, the rest briefly out of combat), and splitting there turned one
-# Vunsilla Akossa kill into a "wipe" plus a 4-minute "kill", and a reset plus
-# a wipe into two failures. A real wipe or reset puts the boss back to full,
-# so a boss still below full at exactly the same health, on the same spawn,
-# is the fight carrying on.
-CONTINUE_MAX_HP = 0.99           # a boss at full proves nothing; one at 0 is a corpse
-                                 # being looted (seen on Thrasher), not a fight
-CONTINUE_HP_TOLERANCE = 0.005    # same health, allowing for rounding
-_SPAWN_RE = re.compile(r"\{(\d+)\}:(\d+)\|")
-
-
-def _spawn_id(raw: str, npc_id: Optional[str]) -> Optional[str]:
-    """The per-spawn instance id of the NPC with this type id on this line
-    ('Name {type id}:instance id|...'), so a respawned boss is not mistaken
-    for the one the last pull left half dead."""
-    for m in _SPAWN_RE.finditer(raw or ""):
-        if m.group(1) == str(npc_id):
-            return m.group(2)
-    return None
-
-
 class _Pull:
     """Everything replay_events() tracks for one pull."""
     def __init__(self, path: Optional[str]):
@@ -220,16 +198,8 @@ def replay_events(events, definitions, path: Optional[str] = None,
             p.still_alive.discard(event.target)
 
     def boss_reading(p: _Pull, event):
-        """(name, spawn id), health fraction -- or None -- when this event
-        shows the health of one of the bosses this pull must kill."""
-        if (boss_state.active_boss is None or not event.target or not event.hp_max
-                or event.hp_current is None
-                or event.target not in boss_state.active_boss.kill_names()):
-            return None
-        spawn = _spawn_id(event.raw, event.target_npc_id)
-        if spawn is None:
-            return None
-        return (event.target, spawn), event.hp_current / event.hp_max
+        return boss_hp_reading(event, boss_state.active_boss.kill_names()
+                               if boss_state.active_boss is not None else None)
 
     current = _Pull(path)
     # The previous pull, kept back while this one may be it carrying on: until
@@ -299,7 +269,7 @@ def replay_events(events, definitions, path: Optional[str] = None,
         key, hp = reading
         if held is not None and key in held.boss_hp:
             before = held.boss_hp[key]
-            if 0 < before < CONTINUE_MAX_HP and abs(hp - before) <= CONTINUE_HP_TOLERANCE:
+            if continues(before, hp):
                 # The same fight: replay this pull's events onto the held one.
                 p, held = held, None
                 # Its combat did not end after all; any ExitCombat in this

@@ -1,5 +1,6 @@
 """Core combat statistics models."""
 
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
@@ -34,6 +35,50 @@ BURST_WINDOW_SECONDS = 10.0        # ORBS/StarParse's own "burst" window width
 # that also produced near-duplicate History rows, since the dedup key is
 # (log_path, start_line, end_line) and the boundaries genuinely differed.
 NEW_PULL_MIN_GAP_SECONDS = 30.0
+
+# A pull that picks up a boss at the health the previous pull left it on is
+# the same fight, not a new one. Combat can drop mid-fight (most of the raid
+# dead, the rest briefly out of combat, a phase change), and splitting there
+# turned one Vunsilla Akossa kill into a "wipe" plus a 4-minute "kill", and a
+# reset plus a wipe into two failures. A real wipe or reset puts the boss back
+# to full, so a boss still below full at exactly the same health, on the same
+# spawn, is the fight carrying on. Lives here because the live tracker and the
+# offline replay must join pulls the same way, for the same reason as
+# NEW_PULL_MIN_GAP_SECONDS.
+CONTINUE_MAX_HP = 0.99           # a boss at full proves nothing; one at 0 is a corpse
+                                 # being looted (seen on Thrasher), not a fight
+CONTINUE_HP_TOLERANCE = 0.005    # same health, allowing for rounding
+_SPAWN_RE = re.compile(r"\{(\d+)\}:(\d+)\|")
+
+
+def spawn_id(raw: str, npc_id: Optional[str]) -> Optional[str]:
+    """The per-spawn instance id of the NPC with this type id on this line
+    ('Name {type id}:instance id|...'), so a respawned boss is not mistaken
+    for the one the last pull left half dead."""
+    for m in _SPAWN_RE.finditer(raw or ""):
+        if m.group(1) == str(npc_id):
+            return m.group(2)
+    return None
+
+
+def boss_hp_reading(event: CombatEvent, kill_names) -> Optional[Tuple[tuple, float]]:
+    """((name, spawn id), health fraction) when this event shows the health of
+    one of the bosses the pull must kill, else None."""
+    if (not kill_names or not event.target or not event.hp_max or event.hp_current is None
+            or event.target not in kill_names):
+        return None
+    spawn = spawn_id(event.raw, event.target_npc_id)
+    if spawn is None:
+        return None
+    return (event.target, spawn), event.hp_current / event.hp_max
+
+
+def continues(before: Optional[float], hp: float) -> bool:
+    """Whether a boss read at `hp` is the same fight as one last read at
+    `before` (see CONTINUE_MAX_HP)."""
+    return (before is not None and 0 < before < CONTINUE_MAX_HP
+            and abs(hp - before) <= CONTINUE_HP_TOLERANCE)
+
 
 # Below this, an encounter is a sliver (looting, a stray DoT tick) rather
 # than a pull. Used when explicitly closing out the in-flight encounter --
