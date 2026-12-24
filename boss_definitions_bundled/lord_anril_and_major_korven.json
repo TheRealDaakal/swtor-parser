@@ -1,0 +1,20 @@
+{
+  "id": "lord_anril_and_major_korven",
+  "name": "Lord Anril and Major Korven",
+  "boss_names": [
+    "Lord Anril",
+    "Major Korven"
+  ],
+  "boss_npc_ids": [
+    "3936470670770176",
+    "3936474965737472"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

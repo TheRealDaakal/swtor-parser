@@ -1,0 +1,18 @@
+{
+  "id": "primal_gargantuan",
+  "name": "Primal Gargantuan",
+  "boss_names": [
+    "Primal Gargantuan"
+  ],
+  "boss_npc_ids": [
+    "3973205526052864"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

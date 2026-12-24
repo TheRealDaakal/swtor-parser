@@ -1,0 +1,18 @@
+{
+  "id": "refactored_battle_droid",
+  "name": "Refactored Battle Droid",
+  "boss_names": [
+    "Refactored Battle Droid"
+  ],
+  "boss_npc_ids": [
+    "3943866604453888"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

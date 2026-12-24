@@ -1,0 +1,20 @@
+{
+  "id": "kt_55_and_pr_98",
+  "name": "KT-55 and PR-98",
+  "boss_names": [
+    "KT-55",
+    "PR-98"
+  ],
+  "boss_npc_ids": [
+    "3940791407869952",
+    "3940795702837248"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

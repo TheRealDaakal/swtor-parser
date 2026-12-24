@@ -1,0 +1,20 @@
+{
+  "id": "lord_zanisk_and_lord_adacin",
+  "name": "Lord Zanisk and Lord Adacin",
+  "boss_names": [
+    "Lord Zanisk",
+    "Lord Adacin"
+  ],
+  "boss_npc_ids": [
+    "3920935774060544",
+    "3922920048951296"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

@@ -46,8 +46,8 @@ from anonymize import is_anonymized_copy
 # otherwise never get its digest. 2: the same five bosses. 3: defensives for six
 # more classes, which changes what each death says was available. 4: a pull
 # that carries on a fight is joined to it, so pull boundaries moved. 5: no
-# phantom resets on a dead boss's body.
-DIGEST_VERSION = 5
+# phantom resets on a dead boss's body. 6: Uprising bosses recognised.
+DIGEST_VERSION = 6
 DECISIVE = ("first", "chain", "contributing")
 
 MIN_WIPES = 6              # a boss needs at least this many wipes to be analysed

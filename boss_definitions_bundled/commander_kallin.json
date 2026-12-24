@@ -1,0 +1,18 @@
+{
+  "id": "commander_kallin",
+  "name": "Commander Kallin",
+  "boss_names": [
+    "Commander Kallin"
+  ],
+  "boss_npc_ids": [
+    "3958843155415040"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

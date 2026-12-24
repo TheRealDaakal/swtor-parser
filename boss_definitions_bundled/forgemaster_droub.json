@@ -1,0 +1,20 @@
+{
+  "id": "forgemaster_droub",
+  "name": "Forgemaster Droub",
+  "boss_names": [
+    "Forgemaster Droub",
+    "Autonomous Walker JS-MW1"
+  ],
+  "boss_npc_ids": [
+    "3943892374257664",
+    "3943888079290368"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

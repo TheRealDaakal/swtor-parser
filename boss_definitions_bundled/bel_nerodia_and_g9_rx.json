@@ -1,0 +1,20 @@
+{
+  "id": "bel_nerodia_and_g9_rx",
+  "name": "Bel Nerodia and G9-RX",
+  "boss_names": [
+    "Bel Nerodia",
+    "G9-RX"
+  ],
+  "boss_npc_ids": [
+    "3959233997438976",
+    "3958838860447744"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

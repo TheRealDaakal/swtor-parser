@@ -1,0 +1,21 @@
+{
+  "id": "alirra_semhess",
+  "name": "Alirra Semhess",
+  "boss_names": [
+    "Alirra Semhess"
+  ],
+  "boss_npc_ids": [
+    "3941616041590784",
+    "3945133619806208",
+    "3945137914773504",
+    "3941680466100224"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

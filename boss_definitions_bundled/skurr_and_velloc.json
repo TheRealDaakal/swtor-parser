@@ -1,0 +1,22 @@
+{
+  "id": "skurr_and_velloc",
+  "name": "Skurr and Velloc",
+  "boss_names": [
+    "Skurr",
+    "Velloc"
+  ],
+  "boss_npc_ids": [
+    "3980365236535296",
+    "4064044084363264",
+    "3980360941568000",
+    "4064048379330560"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

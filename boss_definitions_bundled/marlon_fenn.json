@@ -1,0 +1,18 @@
+{
+  "id": "marlon_fenn",
+  "name": "Marlon Fenn",
+  "boss_names": [
+    "Marlon Fenn"
+  ],
+  "boss_npc_ids": [
+    "3941564501983232"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

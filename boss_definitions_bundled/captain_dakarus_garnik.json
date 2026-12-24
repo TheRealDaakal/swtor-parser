@@ -1,0 +1,18 @@
+{
+  "id": "captain_dakarus_garnik",
+  "name": "Captain Dakarus Garnik",
+  "boss_names": [
+    "Captain Dakarus Garnik"
+  ],
+  "boss_npc_ids": [
+    "4061291010326528"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

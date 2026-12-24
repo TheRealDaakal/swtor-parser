@@ -1,0 +1,18 @@
+{
+  "id": "major_nayva_isoder",
+  "name": "Major Nayva Isoder",
+  "boss_names": [
+    "Major Nayva Isoder"
+  ],
+  "boss_npc_ids": [
+    "4061295305293824"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

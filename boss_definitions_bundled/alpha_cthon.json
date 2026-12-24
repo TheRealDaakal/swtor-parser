@@ -1,0 +1,18 @@
+{
+  "id": "alpha_cthon",
+  "name": "Alpha Cthon",
+  "boss_names": [
+    "Alpha Cthon"
+  ],
+  "boss_npc_ids": [
+    "3973682267422720"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

@@ -1,0 +1,18 @@
+{
+  "id": "chief_engineer_penzaren",
+  "name": "Chief Engineer Penzaren",
+  "boss_names": [
+    "Chief Engineer Penzaren"
+  ],
+  "boss_npc_ids": [
+    "3958752961101824"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

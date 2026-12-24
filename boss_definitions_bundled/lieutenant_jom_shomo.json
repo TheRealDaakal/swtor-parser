@@ -1,0 +1,18 @@
+{
+  "id": "lieutenant_jom_shomo",
+  "name": "Lieutenant Jom Shomo",
+  "boss_names": [
+    "Lieutenant Jom Shomo"
+  ],
+  "boss_npc_ids": [
+    "4061299600261120"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

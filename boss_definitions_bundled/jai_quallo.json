@@ -1,0 +1,18 @@
+{
+  "id": "jai_quallo",
+  "name": "Jai Quallo",
+  "boss_names": [
+    "Jai Quallo"
+  ],
+  "boss_npc_ids": [
+    "3958817385611264"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

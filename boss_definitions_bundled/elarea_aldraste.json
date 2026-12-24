@@ -1,0 +1,18 @@
+{
+  "id": "elarea_aldraste",
+  "name": "Elarea Aldraste",
+  "boss_names": [
+    "Elarea Aldraste"
+  ],
+  "boss_npc_ids": [
+    "3935242310123520"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

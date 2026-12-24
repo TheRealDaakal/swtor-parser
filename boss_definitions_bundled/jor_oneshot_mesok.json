@@ -1,0 +1,18 @@
+{
+  "id": "jor_oneshot_mesok",
+  "name": "Jor \"Oneshot\" Mesok",
+  "boss_names": [
+    "Jor \"Oneshot\" Mesok"
+  ],
+  "boss_npc_ids": [
+    "3935182180581376"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

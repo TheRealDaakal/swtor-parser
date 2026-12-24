@@ -1,0 +1,20 @@
+{
+  "id": "commander_tassar",
+  "name": "Commander Tassar",
+  "boss_names": [
+    "Commander Tassar",
+    "W4-R"
+  ],
+  "boss_npc_ids": [
+    "3958688536592384",
+    "3965620613808128"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

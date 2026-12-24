@@ -1,0 +1,20 @@
+{
+  "id": "skytrooper_ambush",
+  "name": "Skytrooper Ambush",
+  "boss_names": [
+    "Skytrooper Recon Technician",
+    "Skytrooper Recon Medic"
+  ],
+  "boss_npc_ids": [
+    "3969378710192128",
+    "3969374415224832"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

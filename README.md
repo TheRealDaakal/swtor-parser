@@ -537,9 +537,12 @@ releases in December 2026 (GPL-3.0 for code, CC BY-SA 4.0 for encounter and
 effect definitions), and nothing BARAS-authored from those newer releases is
 included here: this project does not copy BARAS code or post-relicense
 definitions, and new features are written from scratch against our own logs.
-The one deliberate exception is Children of Nul: its boss roster (names and
-NPC ids, which BARAS's notice excludes from its licenses as SWTOR game
-identifiers) and the mechanics for Kenox Oro and Force Experiment V-0R,
+The Uprising boss rosters (all 10 Uprisings, 34 bosses) are taken from
+BARAS v2026.12.22 the same way: names and NPC ids only, no mechanics, so
+those files stay MIT. The one deliberate exception is Children of Nul: its
+boss roster (names and NPC ids, which BARAS's notice excludes from its
+licenses as SWTOR game identifiers) and the mechanics for Kenox Oro and
+Force Experiment V-0R,
 which are adapted from BARAS's CC BY-SA 4.0 definition. Those two files
 (`kenox_oro.json`, `force_experiment_v_0r.json`) are therefore CC BY-SA 4.0,
 not MIT -- see [NOTICE-CHILDREN-OF-NUL.md](NOTICE-CHILDREN-OF-NUL.md) for
@@ -593,8 +596,10 @@ errors here are this project's own.
   stats, only events), so it can't be read automatically; every
   `is_affected_by_alacrity` flag was re-verified against BARAS's current
   source rather than guessed (see `dots_hots.py`'s module docstring).
-- Boss coverage: **164 definitions, 305 phases, 1,843 timers, 106 counters**
-  today. The original BARAS pass produced 63 definitions, 188 phases and
+- Boss coverage: **198 definitions, 339 phases, 1,843 timers, 106 counters**
+  today, including all 10 Uprisings (34 bosses, recognised so their pulls,
+  kills and wipes are counted; no Uprising timers yet). The original BARAS
+  pass produced 63 definitions, 188 phases and
   944 timers, machine-translated from all 53 of BARAS's encounter files;
   flashpoints, Nathema, ORBS-sourced mechanics and Children of Nul came
   after. That first pass covered every boss in

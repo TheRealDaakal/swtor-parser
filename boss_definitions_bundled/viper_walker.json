@@ -1,0 +1,18 @@
+{
+  "id": "viper_walker",
+  "name": "Viper Walker",
+  "boss_names": [
+    "Viper Walker"
+  ],
+  "boss_npc_ids": [
+    "3958834565480448"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

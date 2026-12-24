@@ -1,0 +1,18 @@
+{
+  "id": "lieutenant_raena",
+  "name": "Lieutenant Raena",
+  "boss_names": [
+    "Lieutenant Raena"
+  ],
+  "boss_npc_ids": [
+    "4071482967719936"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

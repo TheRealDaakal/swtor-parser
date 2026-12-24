@@ -1,0 +1,18 @@
+{
+  "id": "scout_captain_sterla",
+  "name": "Scout Captain Sterla",
+  "boss_names": [
+    "Scout Captain Sterla"
+  ],
+  "boss_npc_ids": [
+    "3958692831559680"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

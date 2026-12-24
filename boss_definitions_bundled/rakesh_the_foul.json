@@ -1,0 +1,18 @@
+{
+  "id": "rakesh_the_foul",
+  "name": "Rakesh the Foul",
+  "boss_names": [
+    "Rakesh the Foul"
+  ],
+  "boss_npc_ids": [
+    "3958813090643968"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

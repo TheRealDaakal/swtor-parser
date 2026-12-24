@@ -1,0 +1,18 @@
+{
+  "id": "t4_9k_excavator",
+  "name": "T4-9K Excavator",
+  "boss_names": [
+    "T4-9K Excavator"
+  ],
+  "boss_npc_ids": [
+    "3922619401240576"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

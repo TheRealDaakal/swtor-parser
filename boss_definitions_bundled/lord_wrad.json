@@ -1,0 +1,18 @@
+{
+  "id": "lord_wrad",
+  "name": "Lord Wrad",
+  "boss_names": [
+    "Lord Wrad"
+  ],
+  "boss_npc_ids": [
+    "3923899301494784"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

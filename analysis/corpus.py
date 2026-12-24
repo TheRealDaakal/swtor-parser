@@ -48,8 +48,9 @@ from stats_models import CONTINUE_MAX_HP, boss_hp_reading, continues
 # and Engine Antechamber kills were being labelled resets and wipes.
 # 13: a pull that picks up a boss at the health the last one left it on is
 # joined to it (see CONTINUE_MAX_HP). 14: a boss at 0 health (its body) no
-# longer recognises a pull, which made phantom resets after kills.
-CACHE_VERSION = 14
+# longer recognises a pull, which made phantom resets after kills. 15: the
+# 34 Uprising bosses are recognised.
+CACHE_VERSION = 15
 MIN_FILE_BYTES = 50_000         # skip near-empty logs (login blips)
 
 # NEW_PULL_MIN_GAP_SECONDS / MIN_ENCOUNTER_SECONDS now live in stats.py --

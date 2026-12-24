@@ -1,0 +1,20 @@
+{
+  "id": "jedi_master_adelade",
+  "name": "Jedi Master Adelade",
+  "boss_names": [
+    "Jedi Master Adelade",
+    "Dark Echo"
+  ],
+  "boss_npc_ids": [
+    "3958757256069120",
+    "4084874675748864"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

@@ -1,0 +1,20 @@
+{
+  "id": "general_amos_rike",
+  "name": "General Amos Rike",
+  "boss_names": [
+    "General Amos Rike",
+    "General Rike's Hover Tank"
+  ],
+  "boss_npc_ids": [
+    "3958765846003712",
+    "3976774643875840"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

@@ -1,0 +1,18 @@
+{
+  "id": "the_caller_in_the_dark",
+  "name": "The Caller in the Dark",
+  "boss_names": [
+    "The Caller in the Dark"
+  ],
+  "boss_npc_ids": [
+    "4061488578822144"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}

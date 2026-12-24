@@ -1,0 +1,18 @@
+{
+  "id": "crack_shot_aggy",
+  "name": "Crack-Shot Aggy",
+  "boss_names": [
+    "Crack-Shot Aggy"
+  ],
+  "boss_npc_ids": [
+    "3958830270513152"
+  ],
+  "phases": [
+    {
+      "id": "main",
+      "name": "Main"
+    }
+  ],
+  "counters": [],
+  "timers": []
+}
