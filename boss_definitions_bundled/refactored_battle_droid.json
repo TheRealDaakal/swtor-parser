@@ -14,5 +14,85 @@
     }
   ],
   "counters": [],
-  "timers": []
+  "timers": [
+    {
+      "id": "refactored_battle_droid_terminate_cast",
+      "label": "Terminate",
+      "duration_seconds": 3.0,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4022052189110272"
+        ]
+      },
+      "is_alert": true
+    },
+    {
+      "id": "refactored_battle_droid_terminate_next",
+      "label": "Terminate",
+      "duration_seconds": 18.6,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4022052189110272"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "voice_alert": false,
+      "difficulties": [
+        "master"
+      ],
+      "cancel_trigger": {
+        "type": "entity_death",
+        "selector": [
+          "Refactored Battle Droid"
+        ]
+      }
+    },
+    {
+      "id": "refactored_battle_droid_electro_jolt_next",
+      "label": "Electro Jolt",
+      "duration_seconds": 30.8,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4022056484077568"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "master"
+      ],
+      "cancel_trigger": {
+        "type": "entity_death",
+        "selector": [
+          "Refactored Battle Droid"
+        ]
+      }
+    },
+    {
+      "id": "refactored_battle_droid_perimeter_defense_next",
+      "label": "Perimeter Defense",
+      "duration_seconds": 26.3,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4005679773777920"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "master"
+      ],
+      "cancel_trigger": {
+        "type": "entity_death",
+        "selector": [
+          "Refactored Battle Droid"
+        ]
+      }
+    }
+  ]
 }

@@ -14,5 +14,28 @@
     }
   ],
   "counters": [],
-  "timers": []
+  "timers": [
+    {
+      "id": "captain_dakarus_garnik_mega_blast_next",
+      "label": "Mega Blast",
+      "duration_seconds": 10.5,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4061381204639744"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "master"
+      ],
+      "cancel_trigger": {
+        "type": "entity_death",
+        "selector": [
+          "Captain Dakarus Garnik"
+        ]
+      }
+    }
+  ]
 }

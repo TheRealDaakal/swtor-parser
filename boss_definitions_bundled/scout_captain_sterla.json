@@ -14,5 +14,75 @@
     }
   ],
   "counters": [],
-  "timers": []
+  "timers": [
+    {
+      "id": "scout_captain_sterla_vengeful_slam_cast",
+      "label": "Vengeful Slam",
+      "duration_seconds": 3.1,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4057945230802944"
+        ]
+      },
+      "is_alert": true
+    },
+    {
+      "id": "scout_captain_sterla_vengeful_slam_next",
+      "label": "Vengeful Slam",
+      "duration_seconds": 18.5,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4057945230802944"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "voice_alert": false,
+      "difficulties": [
+        "master"
+      ],
+      "cancel_trigger": {
+        "type": "entity_death",
+        "selector": [
+          "Scout Captain Sterla"
+        ]
+      }
+    },
+    {
+      "id": "scout_captain_sterla_overload_towers_next",
+      "label": "Overload Towers",
+      "duration_seconds": 20.0,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4057438424662016"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "master"
+      ],
+      "cancel_trigger": {
+        "type": "entity_death",
+        "selector": [
+          "Scout Captain Sterla"
+        ]
+      }
+    },
+    {
+      "id": "scout_captain_sterla_unstable_energy_cast",
+      "label": "Unstable Energy",
+      "duration_seconds": 2.2,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4084385049477120"
+        ]
+      },
+      "is_alert": true
+    }
+  ]
 }

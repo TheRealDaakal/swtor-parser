@@ -14,5 +14,43 @@
     }
   ],
   "counters": [],
-  "timers": []
+  "timers": [
+    {
+      "id": "elarea_aldraste_handful_of_grenades_cast",
+      "label": "Handful of Grenades",
+      "duration_seconds": 3.0,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4084406524313600"
+        ]
+      },
+      "is_alert": true
+    },
+    {
+      "id": "elarea_aldraste_carbonize_cast",
+      "label": "Carbonize",
+      "duration_seconds": 3.0,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "3953049244532736"
+        ]
+      },
+      "is_alert": true
+    },
+    {
+      "id": "elarea_aldraste_reckless_abandon_cast",
+      "label": "Reckless Abandon",
+      "duration_seconds": 26.0,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "3983899994619904"
+        ]
+      },
+      "is_alert": true,
+      "retrigger": "ignore"
+    }
+  ]
 }

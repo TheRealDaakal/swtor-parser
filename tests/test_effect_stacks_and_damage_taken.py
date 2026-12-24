@@ -314,5 +314,11 @@ class TestLoading:
         root = Path(__file__).resolve().parent.parent / "boss_definitions_bundled"
         opted_in = sorted(p.name for p in root.glob("*.json")
                           if '"retrigger"' in p.read_text(encoding="utf-8"))
-        assert opted_in == ["force_experiment_v_0r.json", "kenox_oro.json"]
+        # The rest are Uprising bosses, whose timers were written with it.
+        assert opted_in == sorted([
+            "force_experiment_v_0r.json", "kenox_oro.json",
+            "captain_dakarus_garnik.json", "commander_tassar.json", "elarea_aldraste.json",
+            "forgemaster_droub.json", "kt_55_and_pr_98.json", "lord_anril_and_major_korven.json",
+            "major_nayva_isoder.json", "primal_gargantuan.json", "refactored_battle_droid.json",
+            "scout_captain_sterla.json"])
 

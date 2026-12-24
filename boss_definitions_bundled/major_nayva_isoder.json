@@ -14,5 +14,50 @@
     }
   ],
   "counters": [],
-  "timers": []
+  "timers": [
+    {
+      "id": "major_nayva_isoder_whirling_blades_next",
+      "label": "Whirling Blades",
+      "duration_seconds": 15.1,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4061394089541632"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "master"
+      ],
+      "cancel_trigger": {
+        "type": "entity_death",
+        "selector": [
+          "Major Nayva Isoder"
+        ]
+      }
+    },
+    {
+      "id": "major_nayva_isoder_master_strike_next",
+      "label": "Master Strike",
+      "duration_seconds": 20.4,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4061398384508928"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "master"
+      ],
+      "cancel_trigger": {
+        "type": "entity_death",
+        "selector": [
+          "Major Nayva Isoder"
+        ]
+      }
+    }
+  ]
 }

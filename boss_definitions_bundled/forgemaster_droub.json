@@ -16,5 +16,97 @@
     }
   ],
   "counters": [],
-  "timers": []
+  "timers": [
+    {
+      "id": "forgemaster_droub_ground_burst_missile_cast",
+      "label": "Ground Burst Missile",
+      "duration_seconds": 3.1,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4003467865620480"
+        ]
+      },
+      "is_alert": true
+    },
+    {
+      "id": "forgemaster_droub_ground_burst_missile_next",
+      "label": "Ground Burst Missile",
+      "duration_seconds": 10.7,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4003467865620480"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "voice_alert": false,
+      "difficulties": [
+        "master"
+      ],
+      "cancel_trigger": {
+        "type": "entity_death",
+        "selector": [
+          "Autonomous Walker JS-MW1"
+        ]
+      }
+    },
+    {
+      "id": "forgemaster_droub_rain_of_missiles_next",
+      "label": "Rain of Missiles",
+      "duration_seconds": 20.0,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4003459275685888"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "master"
+      ],
+      "cancel_trigger": {
+        "type": "entity_death",
+        "selector": [
+          "Autonomous Walker JS-MW1"
+        ]
+      }
+    },
+    {
+      "id": "forgemaster_droub_mega_blast_cast",
+      "label": "Mega Blast",
+      "duration_seconds": 2.0,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4003472160587776"
+        ]
+      },
+      "is_alert": true
+    },
+    {
+      "id": "forgemaster_droub_spray_and_pray_next",
+      "label": "Spray and Pray",
+      "duration_seconds": 15.3,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "3968511126798336"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "master"
+      ],
+      "cancel_trigger": {
+        "type": "entity_death",
+        "selector": [
+          "Forgemaster Droub"
+        ]
+      }
+    }
+  ]
 }

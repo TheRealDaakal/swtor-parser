@@ -14,5 +14,97 @@
     }
   ],
   "counters": [],
-  "timers": []
+  "timers": [
+    {
+      "id": "primal_gargantuan_howl_next",
+      "label": "Howl",
+      "duration_seconds": 3.1,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4059315325370368"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "cancel_trigger": {
+        "type": "entity_death",
+        "selector": [
+          "Primal Gargantuan"
+        ]
+      }
+    },
+    {
+      "id": "primal_gargantuan_smash_next",
+      "label": "Smash",
+      "duration_seconds": 14.9,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4059268080730112"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "master"
+      ],
+      "cancel_trigger": {
+        "type": "any_of",
+        "conditions": [
+          {
+            "type": "entity_death",
+            "selector": [
+              "Primal Gargantuan"
+            ]
+          },
+          {
+            "type": "ability_cast",
+            "ability_ids": [
+              "4061862240976896",
+              "4061870830911488",
+              "4061875125878784",
+              "4059315325370368"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "primal_gargantuan_toss_next",
+      "label": "Toss",
+      "duration_seconds": 30.0,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4059255195828224"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "master"
+      ],
+      "cancel_trigger": {
+        "type": "any_of",
+        "conditions": [
+          {
+            "type": "entity_death",
+            "selector": [
+              "Primal Gargantuan"
+            ]
+          },
+          {
+            "type": "ability_cast",
+            "ability_ids": [
+              "4061862240976896",
+              "4061870830911488",
+              "4061875125878784",
+              "4059315325370368"
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }

@@ -16,5 +16,50 @@
     }
   ],
   "counters": [],
-  "timers": []
+  "timers": [
+    {
+      "id": "kt_55_and_pr_98_absorption_shield_next",
+      "label": "Absorption Shield",
+      "duration_seconds": 31.0,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "3951734984540160"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "master"
+      ],
+      "cancel_trigger": {
+        "type": "entity_death",
+        "selector": [
+          "KT-55"
+        ]
+      }
+    },
+    {
+      "id": "kt_55_and_pr_98_missile_blast_next",
+      "label": "Missile Blast",
+      "duration_seconds": 8.7,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "3952868855906304"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "master"
+      ],
+      "cancel_trigger": {
+        "type": "entity_death",
+        "selector": [
+          "PR-98"
+        ]
+      }
+    }
+  ]
 }

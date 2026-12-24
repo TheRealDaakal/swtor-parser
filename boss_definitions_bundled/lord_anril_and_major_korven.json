@@ -16,5 +16,63 @@
     }
   ],
   "counters": [],
-  "timers": []
+  "timers": [
+    {
+      "id": "lord_anril_and_major_korven_force_storm_cast",
+      "label": "Force Storm",
+      "duration_seconds": 3.1,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4023113046032384"
+        ]
+      },
+      "is_alert": true
+    },
+    {
+      "id": "lord_anril_and_major_korven_force_storm_next",
+      "label": "Force Storm",
+      "duration_seconds": 13.9,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4023113046032384"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "voice_alert": false,
+      "difficulties": [
+        "master"
+      ],
+      "cancel_trigger": {
+        "type": "entity_death",
+        "selector": [
+          "Lord Anril"
+        ]
+      }
+    },
+    {
+      "id": "lord_anril_and_major_korven_soaring_smash_next",
+      "label": "Soaring Smash",
+      "duration_seconds": 20.0,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "3953517395968000"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "master"
+      ],
+      "cancel_trigger": {
+        "type": "entity_death",
+        "selector": [
+          "Lord Anril"
+        ]
+      }
+    }
+  ]
 }
