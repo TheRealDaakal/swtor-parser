@@ -92,9 +92,9 @@ class TestStructure:
         defs = load_definitions(ROOT)
         # 15 ported, plus 4 measured from the author's log
         assert len(defs["kenox_oro"].timers) == 19 and len(defs["kenox_oro"].counters) == 4
-        assert len(defs["force_experiment_v_0r"].timers) == 12
+        assert len(defs["force_experiment_v_0r"].timers) == 13  # 12 ported, 1 measured
         # nothing here is ported: these come from the author's log only
-        for measured, count in (("engine_antechamber", 7), ("vunsilla_akossa", 12)):
+        for measured, count in (("engine_antechamber", 7), ("vunsilla_akossa", 13)):
             assert len(defs[measured].timers) == count and not defs[measured].counters
 
     @pytest.mark.parametrize("boss", ["kenox_oro", "force_experiment_v_0r"])

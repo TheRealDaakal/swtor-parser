@@ -43,9 +43,10 @@ The two files are an adaptation of the upstream timers and counters:
 - The two stack counters' upstream `increment_on` entries (an ability trigger
   with an empty ability list) were left out; those counters take their value
   from the observed effect stacks instead.
-- Five durations in `force_experiment_v_0r.json` were corrected against real
-  logs (the Force Infused Clap, Crush and Implant Malfunction repeats, and
-  Crush and Clap after food).
+- Four durations in `force_experiment_v_0r.json` were corrected against real
+  logs (the Force Infused Clap and Crush repeats, and Crush and Clap
+  after food), and one timer was added there: Implant Malfunction after food,
+  which also replaces the running Implant Malfunction countdown.
 - Four timers were added to `kenox_oro.json`, measured from a real log: the
   first Smash, the Light Echo's shield, and the two Remnant timers.
 
@@ -64,8 +65,8 @@ factual identifiers so the parser can recognise what the game logs.
 
 ## Status of the data
 
-Kenox Oro and Force Experiment V-0R have each been checked against one real
-kill, on 8-player Story. Most timers landed within about a second of the event
-they count down to, and five were corrected. That is a single pull per boss on
+Kenox Oro and Force Experiment V-0R have each been checked against two real
+kills, on 8-player Story. Most timers landed within about a second of the event
+they count down to, and four were corrected. That is two pulls per boss on
 one difficulty: other difficulties, and timers that did not come up in those
 pulls, are still unverified.

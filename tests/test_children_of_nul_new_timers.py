@@ -5,12 +5,14 @@ The Engine Antechamber and Vunsilla Akossa had no timers at all, and Kenox Oro
 had none for Smash, the Light Echo or the Remnants. The 2026-12-17 Enigma
 session (8 Player Story) has one pull of each: a Kenox kill, an Antechamber
 kill, and a Vunsilla wipe with her at 59%. The numbers below come from that
-log. A published guide confirms the openings and gives the same values for
+log. Six Vunsilla attempts, a Kenox kill and an Antechamber kill on
+2026-12-24 then landed within 2 s of them. A published guide confirms the openings and gives the same values for
 Story and Veteran, so timers it agrees with run in both. Timers that only our
 log supports, or where the guide disagrees with it, run in Story only.
 
-Not in the log, so not timed: Vunsilla's droids and last shield. Her 8 minute
-enrage is the one number taken from the guide.
+Vunsilla's droid timers rest on the one 2026-12-24 attempt that reached them.
+Her last shield is in no log, so it is not timed. The guide's 8 minute enrage
+was dropped: on that attempt the raid was still fighting well after 8:00.
 """
 from pathlib import Path
 
@@ -33,6 +35,10 @@ REMNANT = "Latent Dark Remnant {4988110593064960}:3"
 DARK = "Dark Child of Nul {4946333446176768}:4"
 VUN = "Vunsilla Akossa {4946380690817024}:5"
 PILLAR = "Energy Alignment Controller {5079846799540224}:6"
+VOR = "Force Experiment V-0R {4932512241418240}:7"
+# two droids share this name; only this one casts Shocking and Burning Follower
+DROID = "Calibration Protection Droid {4946410755588096}:8"
+OTHER_DROID = "Calibration Protection Droid {4946402165653504}:9"
 
 LEAP, RECLAMATION = "5088166151192576", "4946947626500096"
 ACTIVATION, ALIGNED = "5083686500302848", "5060278928605194"
@@ -45,7 +51,8 @@ class Fight:
         self.state.difficulty = difficulty
         self.engine = TimerEngine()
         # the pillar and the Echo only act once the boss is in the fight
-        self.cast({"kenox_oro": KENOX, "engine_antechamber": DARK, "vunsilla_akossa": VUN}[boss_id], "1")
+        self.cast({"kenox_oro": KENOX, "engine_antechamber": DARK, "vunsilla_akossa": VUN,
+                   "force_experiment_v_0r": VOR}[boss_id], "1")
 
     def feed(self, src, tgt, ability, event):
         wrap = lambda e: e if e in ("=", "") else f"{e}|(0,0,0,0)|(90/100)"
@@ -77,7 +84,6 @@ def _timers(boss_id):
     ("vunsilla_akossa", "vunsilla_akossa_1st_force_choke", 12.1),
     ("vunsilla_akossa", "vunsilla_akossa_1st_lightning_storm", 17.3),
     ("vunsilla_akossa", "vunsilla_akossa_1st_dark_shockwave", 40.1),
-    ("vunsilla_akossa", "vunsilla_akossa_enrage", 480.0),
 ])
 def test_opening_timers(boss_id, timer_id, seconds):
     t = _timers(boss_id)[timer_id]
@@ -95,6 +101,9 @@ def test_opening_timers(boss_id, timer_id, seconds):
     ("vunsilla_akossa", VUN, "4946178827354112", {"vunsilla_akossa_lightning_storm_next"}),
     ("vunsilla_akossa", VUN, "4946183122321408", {"vunsilla_akossa_dark_shockwave_cast"}),
     ("vunsilla_akossa", VUN, "5092229190254592", {"vunsilla_akossa_dark_shockwave_cast"}),
+    ("vunsilla_akossa", DROID, "4961464615960576", {"vunsilla_akossa_shocking_energy_next"}),
+    ("vunsilla_akossa", DROID, "4961447436091392", {"vunsilla_akossa_burning_follower_next"}),
+    ("force_experiment_v_0r", VOR, "5016710780289024", {"force_experiment_implant_malfunction_after_food"}),
     # cast by the pillar, not by her
     ("vunsilla_akossa", PILLAR, "5063165146562560", {"vunsilla_akossa_pillar_pulse_next"}),
 ])
@@ -135,6 +144,28 @@ def test_leaving_for_her_platform_stops_her_melee_countdowns(sim_clock):
     assert "vunsilla_akossa_cleave_next" in f.cast(VUN, "4946174532386816")
     running = f.cast(VUN, "4946183122321408")
     assert not {"vunsilla_akossa_cleave_next", "vunsilla_akossa_lightning_storm_next"} & running
+
+
+def test_only_the_right_droids_death_stops_the_droid_countdowns(sim_clock):
+    f = Fight("vunsilla_akossa")
+    both = {"vunsilla_akossa_shocking_energy_next", "vunsilla_akossa_burning_follower_next"}
+    f.cast(DROID, "4961464615960576")
+    assert both <= f.cast(DROID, "4961447436091392")
+    assert both <= f.dies(OTHER_DROID)
+    assert not both & f.dies(DROID)
+
+
+def test_vunsilla_has_no_enrage_countdown():
+    assert "vunsilla_akossa_enrage" not in _timers("vunsilla_akossa")
+
+
+def test_vomiting_replaces_the_implant_malfunction_repeat(sim_clock):
+    f = Fight("force_experiment_v_0r")
+    assert "force_experiment_implant_malfunction" in f.cast(VOR, "5042514943803392")
+    f.cast(VOR, "5016710780289024")
+    running = f.cast(VOR, "1")  # a timer_started cancel is seen on the next line
+    assert "force_experiment_implant_malfunction_after_food" in running
+    assert "force_experiment_implant_malfunction" not in running
 
 
 def test_timers_only_our_story_log_supports_stay_out_of_veteran(sim_clock):

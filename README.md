@@ -547,7 +547,7 @@ which are adapted from BARAS's CC BY-SA 4.0 definition. Those two files
 (`kenox_oro.json`, `force_experiment_v_0r.json`) are therefore CC BY-SA 4.0,
 not MIT -- see [NOTICE-CHILDREN-OF-NUL.md](NOTICE-CHILDREN-OF-NUL.md) for
 the attribution, what was changed, and what that means if you reuse them.
-Five of the V-0R timers have since been corrected against a real pull. This project is not
+Four of the V-0R timers have since been corrected against real pulls. This project is not
 affiliated with or endorsed by BARAS; any translation errors here are this
 project's own.
 
@@ -596,7 +596,7 @@ errors here are this project's own.
   stats, only events), so it can't be read automatically; every
   `is_affected_by_alacrity` flag was re-verified against BARAS's current
   source rather than guessed (see `dots_hots.py`'s module docstring).
-- Boss coverage: **198 definitions, 339 phases, 1,897 timers, 106 counters**
+- Boss coverage: **198 definitions, 339 phases, 1,899 timers, 106 counters**
   today, including all 10 Uprisings (34 bosses). Ten Uprising bosses have
   timers, 31 in all, measured from the author's own Master-mode pulls; three
   of those rest on 9 kills each, the other seven on one or two pulls. The
@@ -618,9 +618,10 @@ errors here are this project's own.
   phase; both are fixed. The Terror From Beyond's phase 1 is now checked
   against 31 real Master pulls, but its phase 2 has no real pull to check
   against, and a few phase-1 timings run 0.3 to 4 s off. Children of Nul
-  rests on one Story pull per boss: Kenox Oro, V-0R and the Engine
-  Antechamber as kills, Vunsilla Akossa as a wipe at 59%, so her droids and
-  last shield have no timers. Nothing there has been checked on Veteran. Six bosses that use id selectors
+  rests on two Story nights: two kills each of Kenox Oro, V-0R and the Engine
+  Antechamber, and eight Vunsilla Akossa attempts with no kill. Her droid
+  timers come from the one attempt that reached them, and her last shield has
+  none. Nothing there has been checked on Veteran. Six bosses that use id selectors
   (a_e_k, apex_vanguard, izax_k, nahut_k, revan, styrak_k) appear in none of
   the author's logs, so they are covered by unit tests only.
 - Of the original 944 timers, 52 carried an inert

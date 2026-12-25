@@ -5,16 +5,19 @@ The Kenox Oro and Force Experiment V-0R definitions were adapted from BARAS
 and had never been checked against a real log. The 2026-12-17 Enigma session
 (8 Player Story) has one kill of each. Each timer's expiry was compared with
 the real event it counts down to, in the engine's own clock. Most already
-landed within about a second; these five did not:
+landed within about a second; these did not:
 
   V-0R       Force Infused Clap repeat  11.0 -> 11.8   9 gaps, 11.2 to 11.8
-  V-0R       Crush repeat               18.5 -> 21.6   gaps 21.6 21.9 21.5
-  V-0R       Implant Malfunction repeat 20.0 -> 21.5   gaps 21.7 21.5 21.4
+  V-0R       Crush repeat               18.5 -> 20.1   shortest of both nights
   V-0R       Crush after food            5.0 -> 5.7    5.7 and 5.7
   V-0R       Clap after food             3.0 -> 3.7    3.7 and 3.6
 
 After the change the median error against the real events is within 0.1 s.
-Each boss rests on ONE pull, on Story. Left alone on purpose: the two 60 s
+A second V-0R kill (2026-12-24) corrected the first pass: the Implant repeat
+had been raised to 21.5 and Crush to 21.6, but they can come after 20.0 and
+20.1 s. It also showed that his vomit resets Implant Malfunction: the next one
+came 19.1 to 20.6 s after all six vomits followed by one, so it has its own timer.
+Both bosses rest on Story pulls only. Left alone on purpose: the two 60 s
 Freeze and Venn Diagram timers (no real event is 60 s after the last: the
 gaps were 30 s then ~99 s, and 20 s then ~102 s), the opening timers, and the
 after-food conditions, which compare against the old durations (3 s and 5 s).
@@ -57,8 +60,8 @@ class TestCorrectedDurations:
 
     @pytest.mark.parametrize("timer_id, seconds", [
         ("force_experiment_force_infused_clap", 11.8),
-        ("force_experiment_crush", 21.6),
-        ("force_experiment_implant_malfunction", 21.5),
+        ("force_experiment_crush", 20.1),
+        ("force_experiment_implant_malfunction", 20.0),
         ("force_experiment_crush_after_food", 5.7),
         ("force_experiment_force_infused_clap_after_food", 3.7),
     ])

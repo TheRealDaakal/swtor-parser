@@ -214,18 +214,52 @@
       }
     },
     {
-      "id": "vunsilla_akossa_enrage",
-      "label": "Enrage",
-      "duration_seconds": 480.0,
+      "id": "vunsilla_akossa_shocking_energy_next",
+      "label": "Shocking Energy",
+      "duration_seconds": 15.1,
       "trigger": {
-        "type": "combat_start"
+        "type": "ability_cast",
+        "ability_ids": [
+          "4961464615960576"
+        ],
+        "any_source": true
       },
       "announce_on_start": false,
       "retrigger": "restart",
       "difficulties": [
         "story",
         "veteran"
-      ]
+      ],
+      "cancel_trigger": {
+        "type": "entity_death",
+        "selector": [
+          4946410755588096
+        ]
+      }
+    },
+    {
+      "id": "vunsilla_akossa_burning_follower_next",
+      "label": "Burning Follower",
+      "duration_seconds": 16.8,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4961447436091392"
+        ],
+        "any_source": true
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "story",
+        "veteran"
+      ],
+      "cancel_trigger": {
+        "type": "entity_death",
+        "selector": [
+          4946410755588096
+        ]
+      }
     }
   ]
 }

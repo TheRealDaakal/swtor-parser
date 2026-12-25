@@ -60,7 +60,11 @@
         "story",
         "veteran"
       ],
-      "retrigger": "ignore"
+      "retrigger": "ignore",
+      "cancel_trigger": {
+        "type": "timer_started",
+        "timer_id": "force_experiment_implant_malfunction_after_food"
+      }
     },
     {
       "id": "force_experiment_force_infused_clap",
@@ -86,7 +90,7 @@
     {
       "id": "force_experiment_crush",
       "label": "Crush",
-      "duration_seconds": 21.6,
+      "duration_seconds": 20.1,
       "trigger": {
         "type": "any_of",
         "conditions": [
@@ -127,7 +131,7 @@
     {
       "id": "force_experiment_implant_malfunction",
       "label": "Implant Malfunction",
-      "duration_seconds": 21.5,
+      "duration_seconds": 20.0,
       "trigger": {
         "type": "ability_cast",
         "ability_ids": [
@@ -139,7 +143,11 @@
         "story",
         "veteran"
       ],
-      "retrigger": "restart"
+      "retrigger": "restart",
+      "cancel_trigger": {
+        "type": "timer_started",
+        "timer_id": "force_experiment_implant_malfunction_after_food"
+      }
     },
     {
       "id": "force_experiment_reversal_of_fortune",
@@ -222,6 +230,23 @@
           }
         }
       ]
+    },
+    {
+      "id": "force_experiment_implant_malfunction_after_food",
+      "label": "Implant Malfunction",
+      "duration_seconds": 19.1,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "5016710780289024"
+        ],
+        "any_source": true
+      },
+      "difficulties": [
+        "story",
+        "veteran"
+      ],
+      "retrigger": "restart"
     },
     {
       "id": "force_experiment_implant_malfunction_received",
