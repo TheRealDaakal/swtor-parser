@@ -547,7 +547,7 @@ which are adapted from BARAS's CC BY-SA 4.0 definition. Those two files
 (`kenox_oro.json`, `force_experiment_v_0r.json`) are therefore CC BY-SA 4.0,
 not MIT -- see [NOTICE-CHILDREN-OF-NUL.md](NOTICE-CHILDREN-OF-NUL.md) for
 the attribution, what was changed, and what that means if you reuse them.
-Six of the Kenox Oro and V-0R timers have since been corrected against real pulls. This project is not
+Five of the V-0R timers have since been corrected against a real pull. This project is not
 affiliated with or endorsed by BARAS; any translation errors here are this
 project's own.
 

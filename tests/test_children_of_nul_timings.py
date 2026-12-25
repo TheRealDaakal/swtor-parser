@@ -5,9 +5,8 @@ The Kenox Oro and Force Experiment V-0R definitions were adapted from BARAS
 and had never been checked against a real log. The 2026-12-17 Enigma session
 (8 Player Story) has one kill of each. Each timer's expiry was compared with
 the real event it counts down to, in the engine's own clock. Most already
-landed within about a second; these six did not:
+landed within about a second; these five did not:
 
-  Kenox Oro  Split Forces repeat        40.0 -> 23.8   gaps 24.6 23.7 23.3 23.8
   V-0R       Force Infused Clap repeat  11.0 -> 11.8   9 gaps, 11.2 to 11.8
   V-0R       Crush repeat               18.5 -> 21.6   gaps 21.6 21.9 21.5
   V-0R       Implant Malfunction repeat 20.0 -> 21.5   gaps 21.7 21.5 21.4
@@ -19,6 +18,12 @@ Each boss rests on ONE pull, on Story. Left alone on purpose: the two 60 s
 Freeze and Venn Diagram timers (no real event is 60 s after the last: the
 gaps were 30 s then ~99 s, and 20 s then ~102 s), the opening timers, and the
 after-food conditions, which compare against the old durations (3 s and 5 s).
+
+The Kenox Split Forces repeat was also cut to 23.8 s at first, and that was a
+mistake. Every ~24 s gap in that pull had a Freeze, a Venn Diagram or a side
+switch in the middle, and each of those has its own Split Forces timer that
+replaces this one. The 40 s repeat covers the casts with nothing in between; a
+published guide gives 40 s as well. No logged pull has such a gap yet.
 """
 from pathlib import Path
 
@@ -47,8 +52,8 @@ def _timers(boss_id):
 
 
 class TestCorrectedDurations:
-    def test_kenox_split_forces_repeat(self):
-        assert _timers("kenox_oro")["kenox_oro_split_forces"].duration_seconds == 23.8
+    def test_kenox_split_forces_repeat_is_the_uninterrupted_gap(self):
+        assert _timers("kenox_oro")["kenox_oro_split_forces"].duration_seconds == 40.0
 
     @pytest.mark.parametrize("timer_id, seconds", [
         ("force_experiment_force_infused_clap", 11.8),
@@ -87,9 +92,9 @@ class TestOnRealShapedEvents:
                     local_player_name=None, alacrity_pct=0.0)
         return {t.definition_id: t for t in engine.active}
 
-    def test_a_real_split_forces_cast_starts_the_corrected_countdown(self, sim_clock):
+    def test_a_real_split_forces_cast_starts_the_repeat_countdown(self, sim_clock):
         started = self._run(sim_clock, "kenox_oro", KENOX, "4969234211799040")
-        assert started["kenox_oro_split_forces"].duration_seconds == 23.8
+        assert started["kenox_oro_split_forces"].duration_seconds == 40.0
         # the saber-throw timers the same cast starts were already right (8 of 8 within 0.1 s)
         assert started["kenox_oro_deadly_dual_saber_throw"].duration_seconds == 4.7
 
