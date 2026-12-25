@@ -86,7 +86,13 @@
       "difficulties": [
         "story",
         "veteran"
-      ]
+      ],
+      "cancel_trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "5092229190254592"
+        ]
+      }
     },
     {
       "id": "vunsilla_akossa_lightning_storm_after_return",
@@ -103,7 +109,13 @@
       "difficulties": [
         "story",
         "veteran"
-      ]
+      ],
+      "cancel_trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4946178827354112"
+        ]
+      }
     },
     {
       "id": "vunsilla_akossa_lightning_storm_next",
@@ -122,10 +134,20 @@
         "veteran"
       ],
       "cancel_trigger": {
-        "type": "ability_cast",
-        "ability_ids": [
-          "4946183122321408",
-          "5092229190254592"
+        "type": "any_of",
+        "conditions": [
+          {
+            "type": "effect_applied",
+            "effect_ids": [
+              "5084017212784898"
+            ]
+          },
+          {
+            "type": "entity_death",
+            "selector": [
+              "Vunsilla Akossa"
+            ]
+          }
         ]
       }
     },
@@ -260,6 +282,87 @@
           4946410755588096
         ]
       }
+    },
+    {
+      "id": "vunsilla_akossa_dark_shockwave_next",
+      "label": "Dark Shockwave",
+      "duration_seconds": 63.4,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "5092229190254592"
+        ]
+      },
+      "announce_on_start": false,
+      "voice_alert": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "story",
+        "veteran"
+      ],
+      "cancel_trigger": {
+        "type": "any_of",
+        "conditions": [
+          {
+            "type": "effect_applied",
+            "effect_ids": [
+              "5084017212784898"
+            ]
+          },
+          {
+            "type": "entity_death",
+            "selector": [
+              "Vunsilla Akossa"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "vunsilla_akossa_force_choke_after_shockwave",
+      "label": "Force Choke",
+      "duration_seconds": 8.7,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "5092229190254592"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "story",
+        "veteran"
+      ],
+      "cancel_trigger": {
+        "type": "any_of",
+        "conditions": [
+          {
+            "type": "effect_applied",
+            "effect_ids": [
+              "5084017212784898"
+            ]
+          },
+          {
+            "type": "entity_death",
+            "selector": [
+              "Vunsilla Akossa"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "vunsilla_akossa_final_shield_cast",
+      "label": "Break Her Shield",
+      "duration_seconds": 5.0,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4946299086438400"
+        ]
+      },
+      "is_alert": true
     }
   ]
 }

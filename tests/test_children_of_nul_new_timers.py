@@ -10,9 +10,13 @@ log. Six Vunsilla attempts, a Kenox kill and an Antechamber kill on
 Story and Veteran, so timers it agrees with run in both. Timers that only our
 log supports, or where the guide disagrees with it, run in Story only.
 
-Vunsilla's droid timers rest on the one 2026-12-24 attempt that reached them.
-Her last shield is in no log, so it is not timed. The guide's 8 minute enrage
-was dropped: on that attempt the raid was still fighting well after 8:00.
+Vunsilla's droid timers come from one 2026-12-24 attempt and matched the next
+within 0.5 s. Her final phase rests on the one kill that night. The guide's 8
+minute enrage was dropped: that kill took 9:40 with no sign of one.
+
+Every Dark Shockwave but those in the final phase ends with her leaving, shown
+by the Return to the Platform effect about 5 s later. That effect, not the
+Shockwave, is what stops the timers that carry on in the final phase.
 """
 from pathlib import Path
 
@@ -40,6 +44,8 @@ VOR = "Force Experiment V-0R {4932512241418240}:7"
 DROID = "Calibration Protection Droid {4946410755588096}:8"
 OTHER_DROID = "Calibration Protection Droid {4946402165653504}:9"
 
+STORM, LATER_SHOCKWAVE, SHIELD = "4946178827354112", "5092229190254592", "4946299086438400"
+LEAVES = "5084017212784898"
 LEAP, RECLAMATION = "5088166151192576", "4946947626500096"
 ACTIVATION, ALIGNED = "5083686500302848", "5060278928605194"
 
@@ -138,12 +144,42 @@ def test_vunsilla_coming_down_restarts_her_opening_and_stops_the_pillar(sim_cloc
     assert "vunsilla_akossa_pillar_pulse_next" not in running
 
 
-def test_leaving_for_her_platform_stops_her_melee_countdowns(sim_clock):
+def test_a_shockwave_stops_cleave_but_not_the_storm_repeat(sim_clock):
     f = Fight("vunsilla_akossa")
-    f.cast(VUN, "4946178827354112")
+    f.cast(VUN, STORM)
     assert "vunsilla_akossa_cleave_next" in f.cast(VUN, "4946174532386816")
-    running = f.cast(VUN, "4946183122321408")
-    assert not {"vunsilla_akossa_cleave_next", "vunsilla_akossa_lightning_storm_next"} & running
+    running = f.cast(VUN, LATER_SHOCKWAVE)
+    assert "vunsilla_akossa_cleave_next" not in running
+    assert "vunsilla_akossa_lightning_storm_next" in running
+
+
+def test_leaving_for_her_platform_stops_the_final_phase_countdowns(sim_clock):
+    f = Fight("vunsilla_akossa")
+    f.cast(VUN, STORM)
+    repeats = {"vunsilla_akossa_lightning_storm_next", "vunsilla_akossa_dark_shockwave_next",
+               "vunsilla_akossa_force_choke_after_shockwave"}
+    assert repeats <= f.cast(VUN, LATER_SHOCKWAVE)
+    assert not repeats & f.effect(VUN, LEAVES)
+
+
+def test_her_death_stops_the_final_phase_countdowns(sim_clock):
+    f = Fight("vunsilla_akossa")
+    f.cast(VUN, STORM)
+    f.cast(VUN, LATER_SHOCKWAVE)
+    assert not {"vunsilla_akossa_lightning_storm_next", "vunsilla_akossa_dark_shockwave_next",
+                "vunsilla_akossa_force_choke_after_shockwave"} & f.dies(VUN)
+
+
+def test_the_last_landing_does_not_repeat_the_opening_order(sim_clock):
+    # there she casts Lightning Storm and Dark Shockwave within 5 s of landing
+    f = Fight("vunsilla_akossa")
+    f.effect(VUN, ACTIVATION, REMOVE)
+    assert "vunsilla_akossa_lightning_storm_after_return" not in f.cast(VUN, STORM)
+    assert "vunsilla_akossa_force_choke_after_return" not in f.cast(VUN, LATER_SHOCKWAVE)
+
+
+def test_the_final_shield_is_called(sim_clock):
+    assert "vunsilla_akossa_final_shield_cast" in Fight("vunsilla_akossa").cast(VUN, SHIELD)
 
 
 def test_only_the_right_droids_death_stops_the_droid_countdowns(sim_clock):
