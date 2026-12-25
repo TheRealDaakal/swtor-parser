@@ -10,7 +10,8 @@ material from another project, and they stay under that project's license:
 
 Everything else in this repository, including the parser code that runs these
 files and the other Children of Nul files (`vunsilla_akossa.json`,
-`engine_antechamber.json`, which contain only boss names and NPC ids), is
+`engine_antechamber.json`, which contain boss names, NPC ids and timers measured
+from this project's own logs, with nothing taken from BARAS's mechanics), is
 covered by this project's own MIT `LICENSE`.
 
 ## Source and attribution
@@ -43,8 +44,10 @@ The two files are an adaptation of the upstream timers and counters:
   with an empty ability list) were left out; those counters take their value
   from the observed effect stacks instead.
 - Five durations in `force_experiment_v_0r.json` were corrected against real
-  logs (the Force Infused Clap, Crush and Implant Malfunction repeats, and Crush and Clap after
-  food).
+  logs (the Force Infused Clap, Crush and Implant Malfunction repeats, and
+  Crush and Clap after food).
+- Four timers were added to `kenox_oro.json`, measured from a real log: the
+  first Smash, the Light Echo's shield, and the two Remnant timers.
 
 Anyone who redistributes or adapts those two files must keep this attribution,
 link to the license, state their own changes, and license their adaptation

@@ -16,5 +16,135 @@
     }
   ],
   "counters": [],
-  "timers": []
+  "timers": [
+    {
+      "id": "engine_antechamber_1st_disrupting_blast",
+      "label": "Disrupting Blast",
+      "duration_seconds": 15.2,
+      "trigger": {
+        "type": "combat_start"
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "story",
+        "veteran"
+      ]
+    },
+    {
+      "id": "engine_antechamber_1st_wall_beams",
+      "label": "Wall Beams",
+      "duration_seconds": 25.7,
+      "trigger": {
+        "type": "combat_start"
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "story",
+        "veteran"
+      ]
+    },
+    {
+      "id": "engine_antechamber_main_beam_cast",
+      "label": "Main Beam, soak",
+      "duration_seconds": 6.5,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "5088166151192576"
+        ]
+      },
+      "is_alert": true
+    },
+    {
+      "id": "engine_antechamber_main_beam_first_shot",
+      "label": "Main Beam",
+      "duration_seconds": 6.5,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "5088166151192576"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "story",
+        "veteran"
+      ]
+    },
+    {
+      "id": "engine_antechamber_disrupting_blast_after_beam",
+      "label": "Disrupting Blast",
+      "duration_seconds": 29.2,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4946947626500096"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "story"
+      ],
+      "cancel_trigger": {
+        "type": "entity_death",
+        "selector": [
+          "Dark Child of Nul"
+        ]
+      }
+    },
+    {
+      "id": "engine_antechamber_wall_beams_after_beam",
+      "label": "Wall Beams",
+      "duration_seconds": 39.6,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4946947626500096"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "story"
+      ]
+    },
+    {
+      "id": "engine_antechamber_cleave_next",
+      "label": "Cleave",
+      "duration_seconds": 14.7,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4946174532386816"
+        ]
+      },
+      "announce_on_start": false,
+      "voice_alert": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "story"
+      ],
+      "cancel_trigger": {
+        "type": "any_of",
+        "conditions": [
+          {
+            "type": "ability_cast",
+            "ability_ids": [
+              "5088166151192576"
+            ]
+          },
+          {
+            "type": "entity_death",
+            "selector": [
+              "Dark Child of Nul"
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }

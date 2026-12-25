@@ -479,6 +479,73 @@
         "veteran"
       ],
       "retrigger": "ignore"
+    },
+    {
+      "id": "kenox_oro_1st_smash",
+      "label": "Smash",
+      "duration_seconds": 9.0,
+      "trigger": {
+        "type": "combat_start"
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "story",
+        "veteran"
+      ]
+    },
+    {
+      "id": "kenox_oro_light_echo_shield_cast",
+      "label": "Interrupt Light Echo",
+      "duration_seconds": 5.0,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4987547952349184"
+        ],
+        "any_source": true
+      },
+      "is_alert": true
+    },
+    {
+      "id": "kenox_oro_remnant_spawned",
+      "label": "Kill the Remnant",
+      "duration_seconds": 5.0,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4997117139484672",
+          "4997134319353856"
+        ]
+      },
+      "is_alert": true,
+      "difficulties": [
+        "story"
+      ]
+    },
+    {
+      "id": "kenox_oro_remnant_explodes",
+      "label": "Remnant Explodes",
+      "duration_seconds": 27.3,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4997117139484672",
+          "4997134319353856"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "story"
+      ],
+      "cancel_trigger": {
+        "type": "entity_death",
+        "selector": [
+          "Latent Dark Remnant",
+          "Latent Light Remnant"
+        ]
+      }
     }
   ],
   "attribution": "Mechanics adapted from the BARAS project's Children of Nul encounter definition (v2026.12.16, core/definitions/encounters/operations/children_of_nul.toml), licensed CC BY-SA 4.0. Changes: translated to this project's JSON format. See NOTICE-CHILDREN-OF-NUL.md. These files are CC BY-SA 4.0, not MIT."

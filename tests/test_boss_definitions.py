@@ -417,14 +417,14 @@ class TestBundledTimerInvariants:
 
 
 class TestChildrenOfNulRecognition:
-    """Children of Nul is recognition-only: names + NPC ids, no mechanics yet.
+    """Children of Nul: the four encounters and their NPC ids.
 
     The first cut (462562f) named three bosses from an older BARAS snapshot --
     Nul Acolyte / Force Beast / Last Daughter. The current operation data
     gives the same NPC ids different bosses: Kenox Oro / Force Experiment V-0R
     / Vunsilla Akossa (Last Daughter is a non-kill add in Engine Antechamber,
-    under a different id). None of these ids has appeared in a local log yet,
-    so this pins the data, not a verified recognition."""
+    under a different id). All four were recognised in the author's
+    2026-12-17 log."""
 
     EXPECTED = {
         "kenox_oro": ("Kenox Oro", ["4922389003501568"]),

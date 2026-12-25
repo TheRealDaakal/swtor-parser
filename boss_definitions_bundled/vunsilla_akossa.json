@@ -14,5 +14,218 @@
     }
   ],
   "counters": [],
-  "timers": []
+  "timers": [
+    {
+      "id": "vunsilla_akossa_1st_force_choke",
+      "label": "Force Choke",
+      "duration_seconds": 12.1,
+      "trigger": {
+        "type": "combat_start"
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "story",
+        "veteran"
+      ]
+    },
+    {
+      "id": "vunsilla_akossa_1st_lightning_storm",
+      "label": "Lightning Storm",
+      "duration_seconds": 17.3,
+      "trigger": {
+        "type": "combat_start"
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "story",
+        "veteran"
+      ]
+    },
+    {
+      "id": "vunsilla_akossa_1st_dark_shockwave",
+      "label": "Dark Shockwave",
+      "duration_seconds": 40.1,
+      "trigger": {
+        "type": "combat_start"
+      },
+      "announce_on_start": false,
+      "voice_alert": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "story",
+        "veteran"
+      ]
+    },
+    {
+      "id": "vunsilla_akossa_dark_shockwave_cast",
+      "label": "Dark Shockwave",
+      "duration_seconds": 4.2,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4946183122321408",
+          "5092229190254592"
+        ]
+      },
+      "is_alert": true
+    },
+    {
+      "id": "vunsilla_akossa_force_choke_after_return",
+      "label": "Force Choke",
+      "duration_seconds": 12.1,
+      "trigger": {
+        "type": "effect_removed",
+        "effect_ids": [
+          "5083686500302848"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "story",
+        "veteran"
+      ]
+    },
+    {
+      "id": "vunsilla_akossa_lightning_storm_after_return",
+      "label": "Lightning Storm",
+      "duration_seconds": 17.3,
+      "trigger": {
+        "type": "effect_removed",
+        "effect_ids": [
+          "5083686500302848"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "story",
+        "veteran"
+      ]
+    },
+    {
+      "id": "vunsilla_akossa_lightning_storm_next",
+      "label": "Lightning Storm",
+      "duration_seconds": 31.9,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4946178827354112"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "story",
+        "veteran"
+      ],
+      "cancel_trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4946183122321408",
+          "5092229190254592"
+        ]
+      }
+    },
+    {
+      "id": "vunsilla_akossa_cleave_next",
+      "label": "Cleave",
+      "duration_seconds": 11.7,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4946174532386816"
+        ]
+      },
+      "announce_on_start": false,
+      "voice_alert": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "story",
+        "veteran"
+      ],
+      "cancel_trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "4946183122321408",
+          "5092229190254592"
+        ]
+      }
+    },
+    {
+      "id": "vunsilla_akossa_pillar_round",
+      "label": "Carry the Energies",
+      "duration_seconds": 5.0,
+      "trigger": {
+        "type": "effect_applied",
+        "effect_ids": [
+          "5060278928605194"
+        ]
+      },
+      "is_alert": true
+    },
+    {
+      "id": "vunsilla_akossa_pillar_round_ends",
+      "label": "Round Ends",
+      "duration_seconds": 62.0,
+      "trigger": {
+        "type": "effect_applied",
+        "effect_ids": [
+          "5060278928605194"
+        ]
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "story",
+        "veteran"
+      ],
+      "cancel_trigger": {
+        "type": "effect_removed",
+        "effect_ids": [
+          "5060278928605194"
+        ]
+      }
+    },
+    {
+      "id": "vunsilla_akossa_pillar_pulse_next",
+      "label": "Pillar Pulse",
+      "duration_seconds": 13.5,
+      "trigger": {
+        "type": "ability_cast",
+        "ability_ids": [
+          "5063165146562560"
+        ],
+        "any_source": true
+      },
+      "announce_on_start": false,
+      "voice_alert": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "story"
+      ],
+      "cancel_trigger": {
+        "type": "effect_removed",
+        "effect_ids": [
+          "5083686500302848"
+        ]
+      }
+    },
+    {
+      "id": "vunsilla_akossa_enrage",
+      "label": "Enrage",
+      "duration_seconds": 480.0,
+      "trigger": {
+        "type": "combat_start"
+      },
+      "announce_on_start": false,
+      "retrigger": "restart",
+      "difficulties": [
+        "story",
+        "veteran"
+      ]
+    }
+  ]
 }

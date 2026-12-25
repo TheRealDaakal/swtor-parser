@@ -90,10 +90,12 @@ class Fight:
 class TestStructure:
     def test_expected_inventory(self):
         defs = load_definitions(ROOT)
-        assert len(defs["kenox_oro"].timers) == 15 and len(defs["kenox_oro"].counters) == 4
+        # 15 ported, plus 4 measured from the author's log
+        assert len(defs["kenox_oro"].timers) == 19 and len(defs["kenox_oro"].counters) == 4
         assert len(defs["force_experiment_v_0r"].timers) == 12
-        for quiet in ("engine_antechamber", "vunsilla_akossa"):
-            assert not defs[quiet].timers and not defs[quiet].counters
+        # nothing here is ported: these come from the author's log only
+        for measured, count in (("engine_antechamber", 7), ("vunsilla_akossa", 12)):
+            assert len(defs[measured].timers) == count and not defs[measured].counters
 
     @pytest.mark.parametrize("boss", ["kenox_oro", "force_experiment_v_0r"])
     def test_every_reference_resolves(self, boss):
