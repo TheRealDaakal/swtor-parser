@@ -37,6 +37,7 @@ from resource_tracker import ResourceTracker
 from auto_profile import AreaProfileSwitcher
 from gui import OverlayManager
 from app_runtime import (
+    AppCloser,
     CharacterSettingsHolder,
     HistoryWriter,
     ProblemLog,
@@ -403,41 +404,13 @@ def main():
     overlay_manager_ready.wait()  # web_server needs the manager before it can start
     overlay_manager = overlay_manager_ref["manager"]
 
-    # Created before make_server() so request_shutdown can close over it --
-    # the callback only reads window_ref["window"] when actually CALLED (by
-    # the self-updater, well after the window exists below), not at
-    # definition time, so the not-yet-populated dict here is fine.
     window_ref = {}
-
-    def request_shutdown():
-        # Used by the self-updater (web_server.py's /api/update/apply) right
-        # after it launches the relaunch helper, which waits up to 60s for
-        # THIS process's pid to exit before swapping the install directory
-        # in place (see updater.py). window.destroy() alone isn't enough:
-        # it closes the visible window, but doesn't reliably unblock
-        # webview.start() (destroy() is being called from a background
-        # thread, off the pywebview main loop) -- reported live as "the
-        # viewer closed, but it didn't restart" and the update banner still
-        # showing the old version after reopening manually. If this process
-        # is still alive when the helper's wait times out, the swap fails
-        # (its own DLLs are still open) and it silently gives up -- no
-        # relaunch, no error shown, since the old window is already gone.
-        # Flush explicitly first (mirrors the normal-close path below,
-        # which os._exit(0) would otherwise skip) then hard-exit so the
-        # helper always sees this pid gone well within its wait window.
-        try:
-            completed = tracker.flush_current()
-            if completed is not None:
-                storage.append_history_entry(completed)
-        except Exception:
-            pass
-        window_ref["window"].destroy()
-        os._exit(0)
+    closer = AppCloser(tracker, history_writer)
 
     web_port = 8766
     server = web_server.make_server(tracker, timer_engine, boss_state, taunt_tracker,
                                      overlay_manager, status, port=web_port,
-                                     update_holder=update_holder, request_shutdown=request_shutdown,
+                                     update_holder=update_holder, request_shutdown=closer.close,
                                      character_settings=character_settings,
                                      bundled_boss_dir=BUNDLED_BOSS_DIR, user_boss_dir=USER_BOSS_DIR)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -446,19 +419,8 @@ def main():
         "DPS — Dynamic Parse System", url=f"http://127.0.0.1:{web_port}/",
         width=960, height=720, js_api=Api(window_ref),
     )
-    webview.start()  # blocks until the window closes (or self-update calls .destroy())
-
-    # Without this, the pull in progress when the app is closed is never
-    # rolled over (StatsTracker.feed only does that when the NEXT event
-    # arrives) and so never reaches history.json -- the last fight of every
-    # session was silently lost. Confirmed on a real log: a 144.7s,
-    # 10-player pull that vanished this exact way.
-    completed = tracker.flush_current()
-    if completed is not None:
-        try:
-            storage.append_history_entry(completed)
-        except OSError as exc:
-            print(f"couldn't save the last pull: {exc}")
+    webview.start()  # blocks until the window closes
+    closer.close()
 
 
 if __name__ == "__main__":

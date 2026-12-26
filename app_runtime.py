@@ -5,6 +5,7 @@ background processing separate from mutable application state while preserving
 the existing public behavior.
 """
 
+import os
 import queue
 import threading
 import time
@@ -144,10 +145,19 @@ class HistoryWriter:
         behind its own append, so it never runs first."""
         self._queue.put(("remove", (encounter.log_path, encounter.start_line, encounter.end_line)))
 
+    def wait_until_saved(self, timeout: float) -> bool:
+        """Blocks until everything submitted so far is on disk."""
+        done = threading.Event()
+        self._queue.put(("notify", done))
+        return done.wait(timeout)
+
     def _run(self) -> None:
         while True:
             action, item = self._queue.get()
             try:
+                if action == "notify":
+                    item.set()
+                    continue
                 if action == "remove":
                     storage.remove_history_entry(*item)
                     continue
@@ -155,3 +165,51 @@ class HistoryWriter:
                 storage.append_history_entry(encounter)
             except Exception as exc:  # or no later pull would be saved either
                 self._status.text = f"Failed to save a completed pull: {exc}"
+
+
+def end_process(code: int) -> None:
+    """Ends this process at once. os._exit still lets every loaded DLL clean
+    up first, which took the web view's .NET runtime 2 s (measured) with the
+    overlays' process still alive."""
+    if os.name == "nt":
+        import ctypes
+        current_process = ctypes.c_void_p(-1)
+        ctypes.windll.kernel32.TerminateProcess(current_process, code)
+    os._exit(code)
+
+
+class AppCloser:
+    """Ends the whole app: window, overlays and background threads.
+
+    Used by the window's X and by the self-updater, whose relaunch helper
+    needs this process gone. Returning from main() isn't enough for either:
+    Python then tears down Tk, the web view and every thread first, which
+    took ~2 s and would leave the app running for good if any got stuck."""
+
+    SAVE_SECONDS = 10.0  # history writes are atomic, so giving up is safe
+
+    def __init__(self, tracker, history_writer: HistoryWriter, exit_process=end_process):
+        self._tracker = tracker
+        self._history_writer = history_writer
+        self._exit = exit_process
+        self._lock = threading.Lock()  # never released: only one caller saves
+
+    def close(self) -> None:
+        self._lock.acquire()
+        # Daemon, so it can never be what keeps the app alive.
+        saving = threading.Thread(target=self._save, daemon=True, name="save-on-close")
+        saving.start()
+        saving.join(self.SAVE_SECONDS)
+        self._exit(0)
+
+    def _save(self) -> None:
+        # The pull in progress is only rolled over when the NEXT event
+        # arrives, so without this the last fight of every session was lost.
+        # Confirmed on a real log: a 144.7s, 10-player pull vanished this way.
+        try:
+            completed = self._tracker.flush_current()
+            if completed is not None:
+                self._history_writer.submit(completed)
+        except Exception as exc:
+            print(f"couldn't save the last pull: {exc}")
+        self._history_writer.wait_until_saved(self.SAVE_SECONDS)
