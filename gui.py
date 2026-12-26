@@ -527,8 +527,11 @@ class OverlayManager:
                               key=lambda r: -r[1])
                 data = [r for r in data if r[1] > 0]
                 o.render(pin_local_player(data, me, o.max_rows), total=sum(r[1] for r in data))
-            elif kind in ("hots", "hots_grid"):
+            elif kind == "hots":
                 o.render(self.hot_tracker.expiring(within_seconds=o.within_seconds))
+            elif kind == "hots_grid":
+                o.render(self.hot_tracker.expiring(within_seconds=o.within_seconds),
+                         present=self.hot_tracker.present_players())
             elif kind == "boss_hp":
                 active = self.boss_state.active_boss if self.boss_state else None
                 phase_name = None

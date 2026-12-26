@@ -49,7 +49,7 @@ duration), a separate feature.
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from timers import TimerRule, apply_alacrity
 
@@ -201,6 +201,12 @@ class _ActiveHot:
     charges_lost: int = 0
 
 
+# How long a player can go without a single log line and still count as here.
+# Measured on a real raid day: nobody still in the group was ever quiet for
+# more than 3 minutes, so this leaves room for a break.
+PRESENT_SECONDS = 600.0
+
+
 class HotTracker:
     """Tracks YOUR HoTs per raid member, so you can see whose is about to
     drop without needing an overlay parked over the group frames.
@@ -217,6 +223,7 @@ class HotTracker:
     def __init__(self, hots: List[DotHotDefinition] = HOTS):
         self._by_name = {h.label.lower(): h for h in hots}
         self._active: Dict[Tuple[str, str], _ActiveHot] = {}
+        self._last_seen: Dict[str, float] = {}  # player name -> wall clock
 
     def _match(self, effect_name: Optional[str], ability: Optional[str] = None):
         """Checks effect_name first, then falls back to ability. Reported
@@ -244,6 +251,11 @@ class HotTracker:
               alacrity_pct: float = 0.0) -> None:
         """Feed every parsed event. Only HoTs applied BY the local player are
         tracked -- another healer's Kolto Probe isn't yours to refresh."""
+        seen_at = now if now is not None else time.time()
+        if event.source and event.source_is_player:
+            self._last_seen[event.source] = seen_at
+        if event.target and event.target_is_player:
+            self._last_seen[event.target] = seen_at
         if event.is_death and event.target:
             # A dead target can't have anything still ticking on it, no
             # matter what our own countdown thinks -- SWTOR doesn't
@@ -368,7 +380,14 @@ class HotTracker:
         rows.sort(key=lambda r: r["remaining"])
         return rows
 
+    def present_players(self, now: Optional[float] = None) -> Set[str]:
+        """Players the log has mentioned lately, by anyone's doing."""
+        now = now if now is not None else time.time()
+        return {name for name, at in list(self._last_seen.items()) if now - at <= PRESENT_SECONDS}
+
     def reset(self) -> None:
+        """Forgets the HoTs, not who is around: after a crash + relog it's
+        still the same group, and their grid positions should hold."""
         self._active.clear()
 
 

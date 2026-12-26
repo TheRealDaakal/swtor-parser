@@ -169,8 +169,8 @@ def compact(v):
 class HotGridOverlay(HotOverlay):
     """Same HotTracker.expiring() data as HotOverlay, laid out as a grid of
     per-player cells instead of a sorted list -- one cell per raid member
-    recently seen, coloured by how soon their nearest HoT expires (same
-    URGENT/SOON thresholds as the list version).
+    recently seen, with a line for each of your HoTs on them, coloured by
+    how soon it expires (same URGENT/SOON thresholds as the list version).
 
     This is deliberately NOT BARAS's full raid-frame grid (every buff/debuff
     per player) -- that needs a whole per-player effect-tracking subsystem
@@ -186,10 +186,16 @@ class HotGridOverlay(HotOverlay):
     its position reserved, not backfilled by anyone else) whenever they
     have nothing active, exactly like the old auto-sorted version did --
     the only change is WHERE a given player's cell lives.
+
+    A position is kept for someone only while they're around: once they've
+    been missing from the log for a while (HotTracker.present_players), the
+    next new player may take it. Otherwise last week's group, restored from
+    the saved layout, held the first cells of tonight's grid as blanks.
     """
 
     GRID_COLS = 3
-    CELL_H = 40
+    CELL_H = 40  # name + one HoT line
+    LINE_H = 15  # each further HoT line
     CELL_GAP = 6
     CLICK_SLOP = 4  # px -- release within this of the press = a click, not a drag
     SELECTED_EDGE = LOCK_EDGE  # reuse the existing "interactive state" blue, not a new colour
@@ -205,50 +211,93 @@ class HotGridOverlay(HotOverlay):
         # per-character layout so positions survive a restart.
         self.slots: list = [s if s else None for s in (initial_slots or [])]
         self._selected_slot = None
+        self._lines = 1  # most HoTs seen on one player; only grows, so cells don't jump in size
         self._cell_rects = []  # [(slot_index, x0, y0, x1, y1), ...] from the last render(), for hit-testing
         self._click_origin = None
 
-    def _slot_for(self, name: str) -> int:
-        """Returns name's existing slot, or lazily assigns it the first
-        free (None) slot, or appends a new one -- capped at whatever the
-        panel currently has room for, matching the same silent-overflow-
-        drop precedent as the old rows[:self.max_rows] truncation (resize
-        the panel bigger to fit more)."""
-        if name in self.slots:
-            return self.slots.index(name)
-        capacity = self.GRID_COLS * max(1, self._rows_for_height(self.height))
-        if None in self.slots:
-            idx = self.slots.index(None)
-            self.slots[idx] = name
-            return idx
-        if len(self.slots) < capacity:
-            self.slots.append(name)
-            return len(self.slots) - 1
-        return -1  # grid's full -- this player's cell just won't render this tick
+    def _content_height(self) -> int:
+        return self.height - PAD_TOP - HEADER_H - PAD_BOTTOM
 
-    def render(self, rows, total=None, subtitle=None):
+    def _capacity(self) -> int:
+        """How many cells fit in the window at their smallest size."""
+        fit = (self._content_height() + self.CELL_GAP) // (self.CELL_H + self.CELL_GAP)
+        return self.GRID_COLS * max(1, fit)
+
+    def _slot_for(self, name: str, keep: set) -> int:
+        """Returns name's existing slot, or assigns one: the first empty
+        slot or one whose player isn't in `keep`, else a new one at the end.
+        -1 if the window has no room (resize the panel bigger to fit more)."""
+        capacity = self._capacity()
+        old = self.slots.index(name) if name in self.slots else None
+        if old is not None and old < capacity:
+            return old
+        idx = next((i for i, held_by in enumerate(self.slots[:capacity])
+                    if held_by is None or held_by not in keep), None)
+        if idx is None:
+            if len(self.slots) >= capacity:
+                return -1
+            self.slots.append(None)
+            idx = len(self.slots) - 1
+        if old is not None:
+            self.slots[old] = None
+        self.slots[idx] = name
+        return idx
+
+    @staticmethod
+    def _tag(effect: str) -> str:
+        """Kolto Shell -> KS. A cell is too narrow for the full name."""
+        words = effect.split()
+        return "".join(w[0] for w in words).upper() if len(words) > 1 else effect[:2]
+
+    def _colour(self, r) -> str:
+        # Something this short (Kolto Pods, 2.5 s) is always "about to drop".
+        # Red would mean nothing, and hide the state of the shell beside it.
+        if r["duration"] > self.SOON:
+            if r["remaining"] <= self.URGENT:
+                return "#e2564a"
+            if r["remaining"] <= self.SOON:
+                return "#d9a53a"
+        return "#3aa876"
+
+    def render(self, rows, total=None, subtitle=None, present=None):
         """rows: dicts from HotTracker.expiring() -- identical input shape
         to HotOverlay.render(), just drawn at each player's assigned
-        position instead of urgency-sort order."""
-        self._last_render = ((rows,), {"total": total, "subtitle": subtitle})
+        position instead of urgency-sort order.
+
+        present: names of the players around right now. None = not known, so
+        every position is kept."""
+        self._last_render = ((rows,), {"total": total, "subtitle": subtitle, "present": present})
         c = self.canvas
         c.delete("all")
         self._cell_rects = []
         cx = self.content_x()
         cols = self.GRID_COLS
 
+        by_player = {}
+        for r in rows:  # soonest to drop first
+            by_player.setdefault(r["target"], []).append(r)
+        keep = (set(by_player) | set(self.slots if present is None else present)) - {None}
         by_slot = {}
-        for r in rows:
-            idx = self._slot_for(r["target"])
+        for name, hots in by_player.items():
+            idx = self._slot_for(name, keep)
             if idx >= 0:
-                by_slot[idx] = r
-        # Grid footprint covers every RESERVED slot (even ones with nothing
-        # active right now), not just the ones with data this tick -- a
-        # player's position must stay put while they have no HoT, not
+                by_slot[idx] = hots
+        # Grid footprint covers every slot being KEPT for someone (even with
+        # nothing active right now), not just the ones with data this tick --
+        # a player's position must stay put while they have no HoT, not
         # collapse and reappear somewhere else next time they do.
-        slot_count = len(self.slots)
-        grid_rows = max(1, -(-slot_count // cols)) if slot_count else 1
-        content_h = grid_rows * self.CELL_H + (grid_rows - 1) * self.CELL_GAP
+        slot_count = max((i + 1 for i, name in enumerate(self.slots[:self._capacity()])
+                          if name in keep), default=0)
+        if self._selected_slot is not None and self._selected_slot >= slot_count:
+            self._selected_slot = None
+        grid_rows = max(1, -(-slot_count // cols))
+
+        self._lines = max([self._lines] + [len(hots) for hots in by_slot.values()])
+        row_room = (self._content_height() + self.CELL_GAP) // grid_rows - self.CELL_GAP
+        lines = max(1, min(self._lines, 1 + (row_room - self.CELL_H) // self.LINE_H))
+        cell_h = self.CELL_H + (lines - 1) * self.LINE_H
+
+        content_h = grid_rows * cell_h + (grid_rows - 1) * self.CELL_GAP
         h = PAD_TOP + HEADER_H + content_h + PAD_BOTTOM
 
         if self.locked:
@@ -270,27 +319,37 @@ class HotGridOverlay(HotOverlay):
         for idx in range(slot_count):
             col, row_i = idx % cols, idx // cols
             x0 = cx + col * (cell_w + self.CELL_GAP)
-            y = y0 + row_i * (self.CELL_H + self.CELL_GAP)
-            self._cell_rects.append((idx, x0, y, x0 + cell_w, y + self.CELL_H))
+            y = y0 + row_i * (cell_h + self.CELL_GAP)
+            self._cell_rects.append((idx, x0, y, x0 + cell_w, y + cell_h))
 
-            r = by_slot.get(idx)
-            if r is not None:
-                remaining, duration = r["remaining"], max(r["duration"], 0.001)
-                if remaining <= self.URGENT:
-                    colour = "#e2564a"
-                elif remaining <= self.SOON:
-                    colour = "#d9a53a"
-                else:
-                    colour = "#3aa876"
-                self._rounded_rect(x0, y, x0 + cell_w, y + self.CELL_H, 8,
+            hots = by_slot.get(idx)
+            if hots:
+                # The cell takes the colour of the first one that needs you.
+                colours = [self._colour(r) for r in hots]
+                colour = next((k for k in colours if k != "#3aa876"), colours[0])
+                self._rounded_rect(x0, y, x0 + cell_w, y + cell_h, 8,
                                    fill=colour, outline="", stipple="gray25")
-                self._text(x0 + 8, y + 12, r["target"][:12], font=FONT_SMALL)
-                self._text(x0 + 8, y + 28, f"{remaining:.1f}s", fill=colour, font=FONT_VALUE)
+                hidden = len(hots) - lines
+                more = f"+{hidden}" if hidden > 0 else ""
+                name_room = cell_w - 12 - (18 if more else 0)
+                self._text(x0 + 6, y + 12,
+                           self._truncate_to_width(hots[0]["target"], name_room, font=FONT_SMALL),
+                           font=FONT_SMALL)
+                if more:
+                    self._text(x0 + cell_w - 6, y + 12, more, fill=TEXT_DIM, anchor="e", font=FONT_SMALL)
+                # If they don't all fit, the soonest to drop win; what is
+                # shown keeps one order, so lines don't swap places.
+                shown = sorted(hots[:lines], key=lambda r: (-r["duration"], r["effect"]))
+                for n, r in enumerate(shown):
+                    line_y = y + 28 + n * self.LINE_H
+                    self._text(x0 + 6, line_y, self._tag(r["effect"]), fill=TEXT_DIM, font=FONT_SMALL)
+                    self._text(x0 + cell_w - 6, line_y, f"{r['remaining']:.1f}s",
+                               fill=self._colour(r), anchor="e", font=FONT_VALUE)
             if idx == self._selected_slot:
                 # Selection highlight draws regardless of whether the slot
                 # currently has data -- you can select an empty reserved
                 # slot as the swap target too.
-                self._rounded_rect(x0, y, x0 + cell_w, y + self.CELL_H, 8,
+                self._rounded_rect(x0, y, x0 + cell_w, y + cell_h, 8,
                                    fill="", outline=self.SELECTED_EDGE, width=2)
 
     # ------------------------------------------------------- click-to-swap
