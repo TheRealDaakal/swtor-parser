@@ -311,3 +311,71 @@ def test_pull_duration_and_boss_timers_survive_a_real_reader_pass(monkeypatch, t
         "the Enrage timer from pull 1 must be cleared on rollover, not "
         f"still running into pull 2; found {boss_timers_still_active}"
     )
+
+
+def _hots_after_reading(monkeypatch, tmp_path, lines):
+    """Runs (file name, raw line) pairs through the real reader loop and
+    returns who the HoT overlays would show."""
+    import main
+    import log_watcher
+    from stats import StatsTracker
+    from timers import TimerEngine
+    from boss_intelligence import BossEncounterState
+    from dots_hots import HotTracker
+    from taunt_tracker import TauntTracker
+    from aggro_tracker import AggroTracker
+    from resource_tracker import ResourceTracker
+    from auto_profile import AreaProfileSwitcher
+    from main import StatusHolder
+
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    for name in {name for name, _ in lines}:
+        (tmp_path / name).write_text("", encoding="cp1252")
+
+    def fake_watch_folder(log_dir, poll_interval=0.25, on_error=None):
+        for i, (name, raw) in enumerate(lines, 1):
+            yield (str(tmp_path / name), i, raw)
+
+    monkeypatch.setattr(log_watcher, "watch_folder", fake_watch_folder)
+    monkeypatch.setattr(log_watcher, "find_local_player_name", lambda path: "Player")
+
+    tracker, hot_tracker, status = StatsTracker(), HotTracker(), StatusHolder()
+    main.background_reader(
+        str(tmp_path), tracker, TimerEngine(), BossEncounterState({}), hot_tracker,
+        TauntTracker(), AggroTracker(), ResourceTracker(), AreaProfileSwitcher(), status,
+        _NullHistoryWriter(), CharacterSettingsHolder(),
+    )
+    assert status.text == f"Watching: {tmp_path}", status.text
+    return tracker, [r["target"] for r in hot_tracker.expiring()]
+
+
+def _shell_on(timestamp, who):
+    return log_line(timestamp, "@Player#1", target=f"@{who}#2", ability="Kolto Shell {1}",
+                    effect_name="Kolto Shell {1}")
+
+
+def test_a_shell_put_up_before_the_pull_is_still_shown_once_it_starts(monkeypatch, tmp_path, sim_clock):
+    """Reported live: the HoT overlays said "all covered" with shells up.
+    Every pull rollover wiped the HoT tracker, but Kolto Shell lasts 180 s
+    and is put up between pulls -- on one real night 46 of 75 pull changes
+    wiped shells that were still running."""
+    fight = [
+        log_line("00:00:00.000", "@Player#1", effect_type="Event", effect_name="EnterCombat {1}"),
+        log_line("00:00:01.000", "@Player#1", target="Some Mob", ability="Smash {1}",
+                 effect_name="Damage {2}", amount="50000"),
+        log_line("00:00:06.000", "@Player#1", effect_type="Event", effect_name="ExitCombat {1}"),
+        _shell_on("00:00:10.000", "Tank"),
+        log_line("00:00:40.000", "@Player#1", effect_type="Event", effect_name="EnterCombat {1}"),
+    ]
+    tracker, shown = _hots_after_reading(monkeypatch, tmp_path, [("a.txt", l) for l in fight])
+    assert len(tracker.history) == 1, "the second EnterCombat must have started a new pull"
+    assert shown == ["Tank"]
+
+
+def test_a_new_log_file_starts_with_no_hots(monkeypatch, tmp_path, sim_clock):
+    """After a crash + relog the old file never logs the removals."""
+    _, shown = _hots_after_reading(monkeypatch, tmp_path, [
+        ("a.txt", _shell_on("00:00:01.000", "Tank")),
+        ("b.txt", _shell_on("00:00:02.000", "Healer")),
+    ])
+    assert shown == ["Healer"]

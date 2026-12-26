@@ -349,7 +349,7 @@ class TimerEngine:
     def clear_boss_timers(self) -> None:
         """Drops every active timer tied to a specific boss encounter
         (boss_id is not None) -- called on pull rollover, same as
-        boss_state.reset()/hot_tracker.reset()/aggro_tracker.reset().
+        boss_state.reset()/aggro_tracker.reset().
         Without this, a mechanic countdown still ticking when the boss dies
         (or the group wipes) just keeps running: through the between-pulls
         downtime, and straight into the next pull if it starts before the

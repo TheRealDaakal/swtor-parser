@@ -90,7 +90,11 @@ def background_reader(
     def pull_ended(completed):
         if completed is not None:
             history_writer.submit(completed)
-        for part in (boss_state, hot_tracker, aggro_tracker, resource_tracker):
+        # Not hot_tracker: HoTs outlive a pull. Kolto Shell/Trauma Probe last
+        # 180 s and are put up BEFORE the pull, so resetting here blanked the
+        # overlay just as the fight started, until each one was recast.
+        # Removal lines, deaths and expiry already clear what really ended.
+        for part in (boss_state, aggro_tracker, resource_tracker):
             safely("resetting for the next pull", part.reset)
         safely("clearing boss timers", timer_engine.clear_boss_timers)
 
@@ -98,6 +102,8 @@ def background_reader(
         nonlocal log_clock, midnight_epoch
         # A new file ends whatever pull was in progress (crash + relog).
         pull_ended(tracker.set_log_path(path))
+        # A relog can miss removal lines, and may be another character.
+        safely("clearing HoTs for the new log", hot_tracker.reset)
         # A new file's timestamps aren't comparable to the old
         # file's (different session, possibly a different day) --
         # fresh clock per file, exactly like the offline replay path
